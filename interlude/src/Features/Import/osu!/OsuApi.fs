@@ -96,21 +96,43 @@ module OsuImages =
     let cover_url (beatmapset_id: int) : string =
         sprintf "https://assets.ppy.sh/beatmaps/%i/covers/cover.jpg" beatmapset_id
 
+    /// Trims a 16:9 cover down to the wide band the details page banner draws it in
+    let private crop_to_band (image: Bitmap) : Bitmap =
+        let band_height = image.Width / 6
+
+        if band_height <= 0 || band_height > image.Height then
+            image
+        else
+            let top = (image.Height - band_height) / 2
+            let cropped = Bitmap(image.Width, band_height)
+
+            for y in 0 .. band_height - 1 do
+                for x in 0 .. image.Width - 1 do
+                    cropped.[x, y] <- image.[x, top + y]
+
+            image.Dispose()
+            cropped
+
     let get_cover (beatmapset_id: int) : Async<Bitmap option> =
         async {
             Directory.CreateDirectory folder |> ignore
             let path = Path.Combine(folder, sprintf "%i.jpg" beatmapset_id)
 
-            if File.Exists path then
-                let stream = File.Open(path, FileMode.Open)
-                return! Bitmap.from_stream_async true stream
-            else
-                match! WebServices.download_image.RequestAsync(cover_url beatmapset_id) with
-                | Some image ->
-                    let clone = image.Clone()
-                    ImageServices.save_image_jpg.Request((image, path), image.Dispose)
-                    return Some clone
-                | None -> return None
+            try
+                if File.Exists path then
+                    let stream = File.Open(path, FileMode.Open)
+                    return! Bitmap.from_stream_async true stream
+                else
+                    match! WebServices.download_image.RequestAsync(cover_url beatmapset_id) with
+                    | Some image ->
+                        let band = crop_to_band image
+                        let clone = band.Clone()
+                        ImageServices.save_image_jpg.Request((band, path), band.Dispose)
+                        return Some clone
+                    | None -> return None
+            with err ->
+                Logging.Warn "Could not load cover art for beatmapset %i: %O" beatmapset_id err
+                return None
         }
 
 module OsuApi =
