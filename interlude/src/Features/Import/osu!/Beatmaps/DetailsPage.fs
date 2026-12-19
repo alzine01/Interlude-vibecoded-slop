@@ -14,25 +14,34 @@ open Interlude.Features.Import
 
 module private TextWrap =
 
-    /// Splits text into lines that fit within max_width, at the given font scale.
-    /// The engine has no text reflow, so descriptions and comments are laid out manually.
+    let private wrap (scale: float32) (max_width: float32) (text: string) : string list =
+        let words = text.Split([| ' '; '\r'; '\t' |], StringSplitOptions.RemoveEmptyEntries)
+
+        if words.Length = 0 then
+            [ "" ]
+        else
+            let lines = ResizeArray<string>()
+            let mutable current = ""
+
+            for word in words do
+                let candidate = if current = "" then word else current + " " + word
+
+                if current = "" || Text.measure(Style.font, candidate) * scale <= max_width then
+                    current <- candidate
+                else
+                    lines.Add current
+                    current <- word
+
+            if current <> "" then lines.Add current
+
+            List.ofSeq lines
+
+    /// Splits text into lines that fit within max_width, at the given font scale, keeping the line
+    /// breaks the author wrote. The engine has no text reflow, so descriptions and comments are laid out manually.
     let lines (scale: float32) (max_width: float32) (text: string) : string list =
-        let words = text.Split([| ' '; '\n'; '\r'; '\t' |], StringSplitOptions.RemoveEmptyEntries)
-        let lines = ResizeArray<string>()
-        let mutable current = ""
-
-        for word in words do
-            let candidate = if current = "" then word else current + " " + word
-
-            if current = "" || Text.measure(Style.font, candidate) * scale <= max_width then
-                current <- candidate
-            else
-                lines.Add current
-                current <- word
-
-        if current <> "" then lines.Add current
-
-        List.ofSeq lines
+        text.Split('\n')
+        |> Array.collect(fun paragraph -> wrap scale max_width paragraph |> Array.ofList)
+        |> List.ofArray
 
 /// Interlude's own star rating + MinaCalc MSD for a difficulty, without installing it
 type private PreviewRating =
@@ -528,7 +537,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         | Some d when d.Description <> "" ->
             header (%"beatmap_browser.details.description")
 
-            for text in TextWrap.lines 17.0f text_width d.Description |> List.truncate 10 do
+            for text in TextWrap.lines 17.0f text_width d.Description |> List.truncate 14 do
                 line text 17.0f Colors.grey_1 24.0f
         | _ -> ()
 

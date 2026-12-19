@@ -84,40 +84,177 @@ module private OsuJson =
 
     let int_prop (name: string) (element: JsonElement) : int = int (float_prop name element)
 
-    /// Strips the most common bbcode and html so a description reads as plain text
-    let strip_bbcode (text: string) : string =
-        let mutable result = text
-
-        for tag in
-            [
-                "[b]"; "[/b]"; "[i]"; "[/i]"; "[u]"; "[/u]"; "[centre]"; "[/centre]"; "[center]"; "[/center]"
-                "[spoiler]"; "[/spoiler]"; "[quote]"; "[/quote]"; "[list]"; "[/list]"; "[*]"
-            ] do
-            result <- result.Replace(tag, "")
-
-        // the mirror sends descriptions as html, the official api as bbcode - strip whichever we got
-        let builder = StringBuilder()
-        let mutable in_tag = false
-
-        for c in result do
-            if c = '<' then
-                in_tag <- true
-            elif c = '>' then
-                in_tag <- false
-                builder.Append ' ' |> ignore
-            elif not in_tag then
-                builder.Append c |> ignore
-
-        builder
-            .ToString()
+    let private decode_entities (text: string) : string =
+        text
             .Replace("&nbsp;", " ")
             .Replace("&amp;", "&")
             .Replace("&quot;", "\"")
             .Replace("&#039;", "'")
+            .Replace("&apos;", "'")
             .Replace("&lt;", "<")
             .Replace("&gt;", ">")
-            .Replace("\r\n", "\n")
-            .Trim()
+
+    /// bbcode that can appear in a description - anything else in square brackets (like a clan tag) is left alone
+    let private bbcode_tags =
+        set [
+            "b"; "i"; "u"; "s"; "c"; "*"; "url"; "img"; "color"; "colour"; "size"; "font"; "centre"
+            "center"; "left"; "right"; "notice"; "spoiler"; "spoilerbox"; "quote"; "code"; "list"
+            "heading"; "box"; "hr"; "profile"; "email"; "youtube"; "audio"; "video"; "text"; "bg"
+            "shadow"; "br"; "crop"; "cropurl"; "imagemap"; "attachment"
+        ]
+
+    /// camel cased words that are one word, so a lost line break never gets put inside them
+    let private one_word =
+        set [
+            "youtube"; "soundcloud"; "twitter"; "spotify"; "bandcamp"; "iphone"; "ipad"; "macos"
+            "paypal"; "github"; "discord"; "tiktok"; "instagram"; "facebook"; "deviantart"; "pixiv"
+            "dropbox"; "onedrive"; "googledrive"; "twitch"; "patreon"; "beatconnect"; "osuweb"
+        ]
+
+    /// Turns the bbcode (official api) or flattened text (mirror) of a description into readable plain text.
+    /// The mirror loses every line break and turns <hr> into a run of underscores, so those are put back.
+    let strip_bbcode (text: string) : string =
+        let builder = StringBuilder()
+        let tag = StringBuilder()
+        let mutable i = 0
+        let mutable in_html_tag = false
+        let n = text.Length
+
+        while i < n do
+            let c = text.[i]
+
+            if c = '<' then
+                in_html_tag <- true
+                tag.Clear() |> ignore
+                i <- i + 1
+            elif c = '>' && in_html_tag then
+                in_html_tag <- false
+                let name = tag.ToString().Trim().ToLowerInvariant()
+
+                if name.StartsWith "br" || name.StartsWith "hr" || name.StartsWith "/p" || name.StartsWith "/div" then
+                    builder.Append '\n' |> ignore
+
+                i <- i + 1
+            elif in_html_tag then
+                tag.Append c |> ignore
+                i <- i + 1
+            elif c = '[' then
+                let close = text.IndexOf(']', i)
+
+                if close > i && close - i < 40 then
+                    let opening = text.[i + 1] <> '/'
+                    let inner = text.Substring(i + 1, close - i - 1).TrimStart('/')
+                    let name = (inner.Split('=').[0]).Trim().ToLowerInvariant()
+
+                    if bbcode_tags.Contains name then
+                        if name = "img" && opening then
+                            // image urls are noise without the image
+                            match text.IndexOf("[/img]", close, StringComparison.OrdinalIgnoreCase) with
+                            | -1 -> i <- close + 1
+                            | index -> i <- index + 6
+                        else
+                            if name = "hr" then
+                                builder.Append '\n' |> ignore
+
+                            i <- close + 1
+                    else
+                        builder.Append c |> ignore
+                        i <- i + 1
+                else
+                    builder.Append c |> ignore
+                    i <- i + 1
+            else
+                builder.Append c |> ignore
+                i <- i + 1
+
+        let flat = decode_entities (builder.ToString().Replace("\r\n", "\n"))
+        let lost_breaks = not (flat.Contains "\n")
+
+        let output = StringBuilder()
+        let mutable j = 0
+        let m = flat.Length
+        let mutable last_was_space = false
+
+        /// The word ending just before the given index, e.g. "Laur" in "Laur|YouTube"
+        let segment_before (index: int) : string =
+            let mutable k = index - 1
+
+            while k >= 0 && (Char.IsLower flat.[k] || Char.IsDigit flat.[k]) do
+                k <- k - 1
+
+            if k >= 0 && Char.IsUpper flat.[k] then
+                k <- k - 1
+
+            flat.Substring(k + 1, index - 1 - k)
+
+        /// The word starting at the given index, e.g. "You" in "You|Tube"
+        let segment_at (index: int) : string =
+            let mutable k = index + 1
+
+            while k < m && Char.IsLower flat.[k] do
+                k <- k + 1
+
+            flat.Substring(index, k - index)
+
+        let is_one_word (index: int) : bool =
+            let next = segment_at index
+            let previous = segment_before index
+
+            previous.Length > 0
+            && next.Length > 0
+            && one_word.Contains((previous + next).ToLowerInvariant())
+
+        while j < m do
+            let c = flat.[j]
+
+            if
+                (c = '_' || c = '-' || c = '=')
+                && j + 2 < m
+                && flat.[j + 1] = c
+                && flat.[j + 2] = c
+            then
+                // a <hr> - the mirror writes these as a long run of the same character
+                while j < m && flat.[j] = c do
+                    j <- j + 1
+
+                output.Append "\n\n" |> ignore
+                last_was_space <- false
+            else
+                let break_after =
+                    lost_breaks
+                    && j + 1 < m
+                    && Char.IsUpper flat.[j + 1]
+                    && (Char.IsLower c || c = '!' || c = '?' || c = '.' || c = ':')
+                    && not (is_one_word (j + 1))
+
+                if c = ' ' then
+                    if not last_was_space then
+                        output.Append c |> ignore
+
+                    last_was_space <- true
+                else
+                    output.Append c |> ignore
+                    last_was_space <- false
+
+                if break_after then
+                    output.Append '\n' |> ignore
+                    last_was_space <- true
+
+                j <- j + 1
+
+        let lines =
+            output
+                .ToString()
+                .Split('\n')
+            |> Array.map(fun line -> line.Trim())
+            |> Array.fold
+                (fun (acc: string list) (line: string) ->
+                    if line = "" && (acc.IsEmpty || acc.Head = "") then acc else line :: acc
+                )
+                []
+            |> List.rev
+
+        (String.concat "\n" lines).Trim()
 
 /// Cover art for a beatmapset, cached on disk one file per set
 module OsuImages =
