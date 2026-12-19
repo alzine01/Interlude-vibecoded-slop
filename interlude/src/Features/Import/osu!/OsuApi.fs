@@ -2,12 +2,14 @@ namespace Interlude.Features.Import.Osu
 
 open System
 open System.IO
+open System.Net
 open System.Net.Http
 open System.Net.Http.Headers
 open System.Text.Json
 open Percyqaz.Common
 open Percyqaz.Data
 open Prelude
+open Prelude.Data
 
 /// Extra information about a beatmapset that the search results don't carry
 type OsuBeatmapsetDetails =
@@ -86,9 +88,40 @@ module private OsuJson =
 
         result.Replace("\r\n", "\n").Trim()
 
+/// Cover art for a beatmapset, cached on disk one file per set
+module OsuImages =
+
+    let private folder = Path.Combine(get_game_folder "Downloads", "osu-covers")
+
+    let cover_url (beatmapset_id: int) : string =
+        sprintf "https://assets.ppy.sh/beatmaps/%i/covers/cover.jpg" beatmapset_id
+
+    let get_cover (beatmapset_id: int) : Async<Bitmap option> =
+        async {
+            Directory.CreateDirectory folder |> ignore
+            let path = Path.Combine(folder, sprintf "%i.jpg" beatmapset_id)
+
+            if File.Exists path then
+                let stream = File.Open(path, FileMode.Open)
+                return! Bitmap.from_stream_async true stream
+            else
+                match! WebServices.download_image.RequestAsync(cover_url beatmapset_id) with
+                | Some image ->
+                    let clone = image.Clone()
+                    ImageServices.save_image_jpg.Request((image, path), image.Dispose)
+                    return Some clone
+                | None -> return None
+        }
+
 module OsuApi =
 
-    let private http = new HttpClient()
+    let private http =
+        let handler = new HttpClientHandler()
+        handler.AutomaticDecompression <- DecompressionMethods.Deflate ||| DecompressionMethods.GZip
+        let client = new HttpClient(handler)
+        client.DefaultRequestHeaders.Add("User-Agent", "Interlude")
+        client.DefaultRequestHeaders.Add("Accept-Encoding", "gzip, deflate")
+        client
 
     let mutable private credentials: OsuApiCredentials = OsuApiCredentials.Default
     let mutable private credentials_loaded = false

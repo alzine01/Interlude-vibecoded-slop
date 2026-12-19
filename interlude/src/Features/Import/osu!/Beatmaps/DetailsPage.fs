@@ -99,9 +99,7 @@ type private CommentsState =
 type private BeatmapDetailsView(data: MinoBeatmapSet) =
     inherit NavigationContainer.Base()
 
-    let hero_height = 250.0f
-    let body_scale = 21.0f
-    let small_scale = 18.0f
+    let hero_height = 280.0f
 
     let beatmaps = data.beatmaps |> Array.filter(fun bm -> bm.mode = "mania")
 
@@ -153,34 +151,40 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         if (%%"select").Pressed() then
             this.SelectFocusedChild()
 
+    member private this.LoadCover() : unit =
+        async {
+            let! bmp = OsuImages.get_cover data.id
+
+            match bmp with
+            | Some bmp ->
+                GameThread.defer(fun () ->
+                    cover <-
+                        Some(
+                            Sprite.upload_one
+                                false
+                                LinearSampling
+                                (SpriteUpload.OfImage("OSU_BEATMAP_COVER", bmp))
+                        )
+
+                    cover_fade.Target <- 1.0f
+                )
+            | None -> ()
+        }
+        |> Async.Start
+
+    /// The cover is a full size texture, so it has to be released when the page closes
+    member this.Unload() : unit =
+        match cover with
+        | Some sprite ->
+            Sprite.destroy sprite |> ignore
+            cover <- None
+        | None -> ()
+
     member private this.LoadDetails() : unit =
         async {
             let! result = OsuApi.fetch_details data.id
 
-            match result with
-            | Some d ->
-                GameThread.defer(fun () -> details <- Some d)
-
-                if d.CoverUrl <> "" then
-                    ImageServices.get_cached_image.Request(
-                        d.CoverUrl,
-                        fun bmp ->
-                            match bmp with
-                            | Some bmp ->
-                                GameThread.defer(fun () ->
-                                    cover <-
-                                        Some(
-                                            Sprite.upload_one
-                                                false
-                                                LinearSampling
-                                                (SpriteUpload.OfImage("OSU_BEATMAP_COVER", bmp))
-                                        )
-
-                                    cover_fade.Target <- 1.0f
-                                )
-                            | None -> ()
-                    )
-            | None -> ()
+            GameThread.defer(fun () -> details <- result)
         }
         |> Async.Start
 
@@ -211,24 +215,25 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                 (fun p -> GameThread.defer(fun () -> download_progress <- p))
 
     override this.Init(parent: Widget) : unit =
+        this.LoadCover()
         this.LoadDetails()
         this.LoadComments()
 
         this.Add(
             AngledButton(download_label, (fun () -> this.Download()), (fun () -> Colors.cyan.O3))
-                .Position(Position.SliceB(70.0f).SliceL(0.0f, 330.0f).Shrink(Style.PADDING)),
+                .Position(Position.SliceB(60.0f).SliceL(0.0f, 300.0f)),
             AngledButton(
                 %"beatmap_browser.details.open",
                 (fun () -> open_url (sprintf "https://osu.ppy.sh/beatmapsets/%i" data.id)),
                 (fun () -> Colors.pink.O3)
             )
-                .Position(Position.SliceB(70.0f).SliceL(340.0f, 330.0f).Shrink(Style.PADDING)),
+                .Position(Position.SliceB(60.0f).SliceL(310.0f, 300.0f)),
             AngledButton(
                 %"beatmap_browser.details.setup_api",
                 (fun () -> OsuApiSetupPage().Show()),
                 (fun () -> Colors.grey_2.O3)
             )
-                .Position(Position.SliceB(70.0f).SliceR(330.0f).Shrink(Style.PADDING))
+                .Position(Position.SliceB(60.0f).SliceR(300.0f))
         )
 
         base.Init(parent)
@@ -242,50 +247,61 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
         Render.rect bounds Colors.shadow_2.O2
 
-        // ---- banner ----
+        // ------------------------------------------------ banner
         let hero = bounds.SliceT(hero_height)
-        Render.rect hero Colors.black.O3
+        Render.rect hero Colors.shadow_1.O3
 
         match cover with
         | Some sprite -> Render.sprite hero (Color.White.O4a(cover_fade.Alpha)) sprite
         | None -> ()
 
-        Render.rect hero (Color.Black.O4a 150)
+        // keep the text readable on top of bright cover art
+        Render.rect hero (Color.Black.O3)
 
-        let hero_text = hero.Shrink(Style.PADDING * 4.0f, Style.PADDING * 2.0f)
+        let hero_inner = hero.Shrink(40.0f, 0.0f).ShrinkY(26.0f)
+        let subtitle_rect = hero_inner.SliceB(28.0f)
+        let title_rect = hero_inner.ShrinkB(28.0f).SliceB(62.0f)
 
-        Text.fill(
-            Style.font,
-            data.title,
-            hero_text.SliceB(75.0f),
-            Colors.white,
-            Alignment.LEFT
-        )
+        Text.fill(Style.font, data.title, title_rect, Colors.white, Alignment.LEFT)
 
         Text.fill(
             Style.font,
             sprintf "%s  •  %s" data.artist data.creator,
-            hero_text.SliceB(45.0f).TranslateY(75.0f),
+            subtitle_rect,
             Colors.grey_1,
             Alignment.LEFT
         )
 
-        let badge = Rect.FromSize(hero.Right - 250.0f, hero.Top + 25.0f, 190.0f, 45.0f)
+        Render.rect (hero.SliceB(3.0f)) status_color.O3
+
+        let badge = Rect.FromSize(hero.Right - 250.0f, hero.Top + 26.0f, 200.0f, 42.0f)
         Render.rect badge status_color.O2
-        Text.fill(Style.font, status_text, badge.Shrink(Style.PADDING), status_color, Alignment.CENTER)
+        Text.fill(Style.font, status_text, badge.Shrink(10.0f, 8.0f), status_color, Alignment.CENTER)
 
-        // ---- body, laid out by hand since there is no text reflow widget ----
+        // ------------------------------------------------ body
         let body =
-            bounds.ShrinkT(hero_height).ShrinkB(80.0f).Shrink(Style.PADDING * 4.0f, Style.PADDING * 2.0f)
+            bounds.ShrinkT(hero_height).ShrinkB(100.0f).Shrink(40.0f, 26.0f)
 
-        let left = body.Left
-        let text_width = body.Width * 0.55f
+        let text_width = body.Width * 0.50f
+        let comments_left = body.Left + body.Width * 0.58f
+        let comments_width = body.Width * 0.40f
+
+        // left column: stats, difficulties, description
         let mutable y = body.Top
+        let mutable room = true
 
         let line (text: string) (scale: float32) (color: Color) (height: float32) : unit =
-            if y + height <= body.Bottom then
-                Text.draw_aligned(Style.font, text, scale, left, y, color, Alignment.LEFT)
+            if room && y + height > body.Bottom then
+                room <- false
+
+            if room then
+                Text.draw_aligned(Style.font, text, scale, body.Left, y, color, Alignment.LEFT)
                 y <- y + height
+
+        let header (text: string) : unit =
+            y <- y + 10.0f
+            line text 18.0f status_color 26.0f
+            y <- y + 2.0f
 
         let bpm, comment_count =
             match details with
@@ -302,66 +318,76 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             ]
             |> String.concat "     "
 
-        line stats small_scale Colors.grey_1 34.0f
-        y <- y + 8.0f
+        line stats 18.0f Colors.grey_1 30.0f
 
-        line (%"beatmap_browser.details.difficulties") small_scale status_color 32.0f
+        header (%"beatmap_browser.details.difficulties")
 
-        for bm in beatmaps |> Array.truncate 6 do
-            line (sprintf "%s %.2f    %s" Icons.STAR bm.difficulty_rating bm.version) body_scale Colors.white 30.0f
-
-        y <- y + 16.0f
-        line (%"beatmap_browser.details.description") small_scale status_color 32.0f
+        for bm in beatmaps |> Array.truncate 8 do
+            line
+                (sprintf "%s %.2f     %s" Icons.STAR bm.difficulty_rating bm.version)
+                20.0f
+                Colors.white
+                30.0f
 
         match details with
         | Some d when d.Description <> "" ->
-            for text in TextWrap.lines small_scale text_width d.Description |> List.truncate 8 do
-                line text small_scale Colors.grey_1 25.0f
-        | _ -> line (%"beatmap_browser.details.no_description") small_scale Colors.grey_2 25.0f
+            header (%"beatmap_browser.details.description")
 
-        // ---- comments, in the right hand column ----
-        let comments_left = left + body.Width * 0.6f
-        let comments_width = body.Width * 0.4f
+            for text in TextWrap.lines 17.0f text_width d.Description |> List.truncate 12 do
+                line text 17.0f Colors.grey_1 24.0f
+        | _ -> ()
+
+        // right column: comments
         let mutable cy = body.Top
+        let mutable comments_room = true
 
         let comment_line (text: string) (scale: float32) (color: Color) (height: float32) : unit =
-            if cy + height <= body.Bottom then
+            if comments_room && cy + height > body.Bottom then
+                comments_room <- false
+
+            if comments_room then
                 Text.draw_aligned(Style.font, text, scale, comments_left, cy, color, Alignment.LEFT)
                 cy <- cy + height
 
-        comment_line (%"beatmap_browser.details.comments") small_scale status_color 40.0f
+        let comments_header =
+            if comment_count > 0 then
+                sprintf "%s (%i)" %"beatmap_browser.details.comments" comment_count
+            else
+                %"beatmap_browser.details.comments"
+
+        comment_line comments_header 18.0f status_color 30.0f
+        cy <- cy + 10.0f
 
         match comments_state with
-        | LoadingComments -> comment_line (%"beatmap_browser.details.comments_loading") small_scale Colors.grey_2 25.0f
+        | LoadingComments -> comment_line (%"beatmap_browser.details.comments_loading") 17.0f Colors.grey_2 24.0f
         | UnavailableComments ->
             if OsuApi.is_configured() then
-                comment_line (%"beatmap_browser.details.comments_unavailable") small_scale Colors.grey_2 25.0f
+                comment_line (%"beatmap_browser.details.comments_unavailable") 17.0f Colors.grey_2 24.0f
             else
                 for text in
-                    TextWrap.lines small_scale comments_width %"beatmap_browser.details.comments_need_api"
+                    TextWrap.lines 17.0f comments_width %"beatmap_browser.details.comments_need_api"
                     |> List.truncate 6 do
-                    comment_line text small_scale Colors.grey_2 25.0f
+                    comment_line text 17.0f Colors.grey_2 24.0f
         | LoadedComments ->
             if comments.Length = 0 then
-                comment_line (%"beatmap_browser.details.no_comments") small_scale Colors.grey_2 25.0f
+                comment_line (%"beatmap_browser.details.no_comments") 17.0f Colors.grey_2 24.0f
             else
-                for comment in comments |> Array.truncate 4 do
+                for comment in comments |> Array.truncate 3 do
                     comment_line
-                        (sprintf "%s    %s %i" comment.Username Icons.HEART comment.Votes)
-                        small_scale
+                        (sprintf "%s     %s %i" comment.Username Icons.HEART comment.Votes)
+                        18.0f
                         Colors.white
                         26.0f
 
                     for text in
-                        TextWrap.lines small_scale (comments_width - 10.0f) comment.Message
-                        |> List.truncate 4 do
-                        comment_line text small_scale Colors.grey_1 23.0f
+                        TextWrap.lines 17.0f (comments_width - 5.0f) comment.Message |> List.truncate 4 do
+                        comment_line text 17.0f Colors.grey_1 23.0f
 
-                    cy <- cy + 10.0f
+                    cy <- cy + 12.0f
 
         base.Draw()
 
-        // ---- download progress ----
+        // ------------------------------------------------ download progress
         if download_status = BeatmapDownloadStatus.Downloading then
             let bar = bounds.SliceB(6.0f)
             Render.rect bar Colors.shadow_2.O3
@@ -370,7 +396,13 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 type BeatmapDetailsPage(data: MinoBeatmapSet) =
     inherit Page()
 
+    let view = BeatmapDetailsView(data)
+
     override this.Content() : Widget =
-        (BeatmapDetailsView(data) :> Widget).Position(Position.Shrink(60.0f, 40.0f).ShrinkB(50.0f))
+        (view :> Widget).Position(Position.Shrink(60.0f, 40.0f).ShrinkB(50.0f))
+
+    override this.Init(parent: Widget) : unit =
+        this.OnClose(fun () -> view.Unload())
+        base.Init(parent)
 
     override this.Title = data.title
