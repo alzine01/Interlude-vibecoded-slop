@@ -191,6 +191,13 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
     let mutable preview_ratings: Map<int, PreviewRating> = Map.empty
     let mutable unloaded = false
 
+    // the description scrolls, so its wrapped lines are cached instead of measured every frame
+    let mutable description_lines: string list = []
+    let mutable description_width = -1.0f
+    let mutable description_scroll = 0
+    let mutable description_max_scroll = 0
+    let mutable description_region = Rect.FromSize(0.0f, 0.0f, 0.0f, 0.0f)
+
     let status_text, status_color =
         match data.status with
         | "ranked" -> %"beatmap_browser.status.ranked", Colors.cyan_accent
@@ -340,6 +347,14 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
     override this.Update(elapsed_ms: float, moved: bool) : unit =
         cover_fade.Update elapsed_ms
+
+        if description_max_scroll > 0 && description_region.Height > 0.0f && Mouse.hover description_region then
+            let scroll = Mouse.scroll()
+
+            if scroll <> 0.0f then
+                let delta = int (Math.Round(float scroll))
+                description_scroll <- max 0 (min description_max_scroll (description_scroll - delta))
+
         base.Update(elapsed_ms, moved)
 
     override this.Draw() : unit =
@@ -537,8 +552,50 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         | Some d when d.Description <> "" ->
             header (%"beatmap_browser.details.description")
 
-            for text in TextWrap.lines 17.0f text_width d.Description |> List.truncate 14 do
-                line text 17.0f Colors.grey_1 24.0f
+            let line_height = 24.0f
+            let wrap_width = text_width - 12.0f
+
+            if description_width <> wrap_width then
+                description_width <- wrap_width
+                description_lines <- TextWrap.lines 17.0f wrap_width d.Description
+                description_scroll <- 0
+
+            let region =
+                Rect.FromSize(body.Left, y + 4.0f, text_width, max 0.0f (body.Bottom - y - 4.0f))
+
+            let visible = max 1 (int (region.Height / line_height))
+
+            description_region <- region
+            description_max_scroll <- max 0 (description_lines.Length - visible)
+            description_scroll <- max 0 (min description_scroll description_max_scroll)
+
+            let mutable ty = region.Top
+
+            for text in
+                description_lines |> List.skip description_scroll |> List.truncate visible do
+                Text.draw_aligned(Style.font, text, 17.0f, region.Left, ty, Colors.grey_1, Alignment.LEFT)
+                ty <- ty + line_height
+
+            if description_max_scroll > 0 then
+                let track = Rect.FromSize(region.Right - 5.0f, region.Top, 4.0f, region.Height)
+                Render.rect track Colors.shadow_1.O3
+
+                let thumb_height =
+                    max 24.0f (region.Height * float32 visible / float32 description_lines.Length)
+
+                let progress = float32 description_scroll / float32 description_max_scroll
+
+                Render.rect
+                    (Rect.FromSize(
+                        track.Left,
+                        region.Top + (region.Height - thumb_height) * progress,
+                        4.0f,
+                        thumb_height
+                    ))
+                    Colors.grey_2.O3
+
+            y <- body.Bottom
+            room <- false
         | _ -> ()
 
         // ------------------------------------------------ right column

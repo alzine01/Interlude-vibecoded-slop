@@ -174,10 +174,17 @@ module private OsuJson =
         let mutable j = 0
         let m = flat.Length
         let mutable last_was_space = false
+        let mutable last_char = ' '
 
-        /// The word ending just before the given index, e.g. "Laur" in "Laur|YouTube"
-        let segment_before (index: int) : string =
+        /// The word ending just before the given index (stepping over punctuation) and the character in front of it.
+        /// e.g. "Dzar03" in "Dzar03!!!|Laur"
+        let word_before (index: int) : string * char =
             let mutable k = index - 1
+
+            while k >= 0 && not (Char.IsLetter flat.[k]) do
+                k <- k - 1
+
+            let finish = k + 1
 
             while k >= 0 && (Char.IsLower flat.[k] || Char.IsDigit flat.[k]) do
                 k <- k - 1
@@ -185,7 +192,10 @@ module private OsuJson =
             if k >= 0 && Char.IsUpper flat.[k] then
                 k <- k - 1
 
-            flat.Substring(k + 1, index - 1 - k)
+            let start = k + 1
+            let before = if start > 0 then flat.[start - 1] else ' '
+
+            if finish <= start then "", before else flat.Substring(start, finish - start), before
 
         /// The word starting at the given index, e.g. "You" in "You|Tube"
         let segment_at (index: int) : string =
@@ -196,13 +206,16 @@ module private OsuJson =
 
             flat.Substring(index, k - index)
 
-        let is_one_word (index: int) : bool =
+        /// Whether an upper case letter with no space in front of it is where a line used to start.
+        /// Names like "NeomiCryo" or "TakJun" are one word, not two lines, so the check is conservative
+        let looks_like_line_start (index: int) : bool =
             let next = segment_at index
-            let previous = segment_before index
+            let previous, before = word_before index
 
-            previous.Length > 0
-            && next.Length > 0
-            && one_word.Contains((previous + next).ToLowerInvariant())
+            previous.Length >= 4
+            && next.Length >= 3
+            && before <> ']'
+            && not (one_word.Contains((previous + next).ToLowerInvariant()))
 
         while j < m do
             let c = flat.[j]
@@ -219,25 +232,44 @@ module private OsuJson =
 
                 output.Append "\n\n" |> ignore
                 last_was_space <- false
+                last_char <- '\n'
             else
                 let break_after =
                     lost_breaks
                     && j + 1 < m
                     && Char.IsUpper flat.[j + 1]
                     && (Char.IsLower c || c = '!' || c = '?' || c = '.' || c = ':')
-                    && not (is_one_word (j + 1))
+                    && looks_like_line_start (j + 1)
 
                 if c = ' ' then
-                    if not last_was_space then
+                    if last_was_space then
+                        ()
+                    elif
+                        lost_breaks
+                        && j + 1 < m
+                        && Char.IsUpper flat.[j + 1]
+                        && (last_char = '.'
+                            || last_char = '!'
+                            || last_char = '?'
+                            || last_char = ':'
+                            || last_char = ')'
+                            || last_char = '*')
+                    then
+                        // a paragraph break, or a new line in a list of difficulties, that the mirror turned into a space
+                        output.Append '\n' |> ignore
+                        last_char <- '\n'
+                    else
                         output.Append c |> ignore
 
                     last_was_space <- true
                 else
                     output.Append c |> ignore
+                    last_char <- c
                     last_was_space <- false
 
                 if break_after then
                     output.Append '\n' |> ignore
+                    last_char <- '\n'
                     last_was_space <- true
 
                 j <- j + 1
