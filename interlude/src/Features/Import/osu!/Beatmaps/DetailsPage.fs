@@ -197,6 +197,9 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
     let mutable description_scroll = 0
     let mutable description_max_scroll = 0
     let mutable description_region = Rect.FromSize(0.0f, 0.0f, 0.0f, 0.0f)
+    let mutable difficulties_scroll = 0
+    let mutable difficulties_max_scroll = 0
+    let mutable difficulties_region = Rect.FromSize(0.0f, 0.0f, 0.0f, 0.0f)
 
     let status_text, status_color =
         match data.status with
@@ -296,7 +299,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
     /// Downloads the .osu files one at a time and rates them with Interlude + MinaCalc
     member private this.LoadRatings() : unit =
         async {
-            for bm in beatmaps |> Array.truncate 10 do
+            for bm in beatmaps |> Array.truncate 16 do
                 if not unloaded then
                     let! osu_file = OsuApi.fetch_beatmap_file bm.id
 
@@ -348,12 +351,21 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
     override this.Update(elapsed_ms: float, moved: bool) : unit =
         cover_fade.Update elapsed_ms
 
-        if description_max_scroll > 0 && description_region.Height > 0.0f && Mouse.hover description_region then
-            let scroll = Mouse.scroll()
+        let scroll_amount (region: Rect) (maximum: int) : int =
+            if maximum > 0 && region.Height > 0.0f && Mouse.hover region then
+                let delta = int (Math.Round(float (Mouse.scroll())))
+                if delta = 0 then 0 else -delta
+            else
+                0
 
-            if scroll <> 0.0f then
-                let delta = int (Math.Round(float scroll))
-                description_scroll <- max 0 (min description_max_scroll (description_scroll - delta))
+        let difficulties_step = scroll_amount difficulties_region difficulties_max_scroll
+        let description_step = scroll_amount description_region description_max_scroll
+
+        if difficulties_step <> 0 then
+            difficulties_scroll <- max 0 (min difficulties_max_scroll (difficulties_scroll + difficulties_step))
+
+        if description_step <> 0 then
+            description_scroll <- max 0 (min description_max_scroll (description_scroll + description_step))
 
         base.Update(elapsed_ms, moved)
 
@@ -464,20 +476,15 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
         // ------------------------------------------------ left column
         let mutable y = body.Top
-        let mutable room = true
 
         let line (text: string) (scale: float32) (color: Color) (height: float32) : unit =
-            if room && y + height > body.Bottom then
-                room <- false
-
-            if room then
-                Text.draw_aligned(Style.font, text, scale, body.Left, y, color, Alignment.LEFT)
-                y <- y + height
+            Text.draw_aligned(Style.font, text, scale, body.Left, y, color, Alignment.LEFT)
+            y <- y + height
 
         let header (text: string) : unit =
             y <- y + 10.0f
             line text 18.0f status_color 26.0f
-            y <- y + 2.0f
+            y <- y + 4.0f
 
         let stats =
             [
@@ -491,99 +498,13 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
         line stats 18.0f Colors.grey_1 30.0f
 
-        if beatmaps.Length > 1 then
-            header (sprintf "%s (%i)" %"beatmap_browser.details.difficulties" beatmaps.Length)
-        else
-            header (%"beatmap_browser.details.difficulties")
-
-        let rating_column = body.Left + text_width * 0.75f
-        let msd_column = body.Left + text_width
-
-        for bm in beatmaps |> Array.truncate 10 do
-            if room && y + 30.0f > body.Bottom then
-                room <- false
-
-            if room then
-                Text.fill(
-                    Style.font,
-                    sprintf "%s %.2f" Icons.STAR bm.difficulty_rating,
-                    Rect.FromSize(body.Left, y, 82.0f, 28.0f),
-                    Colors.grey_1,
-                    Alignment.LEFT
-                )
-
-                Text.fill(
-                    Style.font,
-                    bm.version,
-                    Rect.FromSize(body.Left + 90.0f, y, max 100.0f (rating_column - body.Left - 100.0f), 28.0f),
-                    Colors.white,
-                    Alignment.LEFT
-                )
-
-                match Map.tryFind bm.id preview_ratings with
-                | Some r ->
-                    Text.draw_aligned(
-                        Style.font,
-                        sprintf "IL %.2f" r.InterludeRating,
-                        17.0f,
-                        rating_column,
-                        y + 2.0f,
-                        Colors.green_accent,
-                        Alignment.RIGHT
-                    )
-
-                    match r.Msd with
-                    | Some msd ->
-                        Text.draw_aligned(
-                            Style.font,
-                            sprintf "MSD %.1f" msd,
-                            17.0f,
-                            msd_column,
-                            y + 2.0f,
-                            Colors.cyan_accent,
-                            Alignment.RIGHT
-                        )
-                    | None -> ()
-                | None -> ()
-
-                y <- y + 30.0f
-
-        match details with
-        | Some d when d.Description <> "" ->
-            header (%"beatmap_browser.details.description")
-
-            let line_height = 24.0f
-            let wrap_width = text_width - 12.0f
-
-            if description_width <> wrap_width then
-                description_width <- wrap_width
-                description_lines <- TextWrap.lines 17.0f wrap_width d.Description
-                description_scroll <- 0
-
-            let region =
-                Rect.FromSize(body.Left, y + 4.0f, text_width, max 0.0f (body.Bottom - y - 4.0f))
-
-            let visible = max 1 (int (region.Height / line_height))
-
-            description_region <- region
-            description_max_scroll <- max 0 (description_lines.Length - visible)
-            description_scroll <- max 0 (min description_scroll description_max_scroll)
-
-            let mutable ty = region.Top
-
-            for text in
-                description_lines |> List.skip description_scroll |> List.truncate visible do
-                Text.draw_aligned(Style.font, text, 17.0f, region.Left, ty, Colors.grey_1, Alignment.LEFT)
-                ty <- ty + line_height
-
-            if description_max_scroll > 0 then
+        let scrollbar (region: Rect) (offset: int) (total: int) (visible: int) : unit =
+            if total > visible && region.Height > 0.0f then
                 let track = Rect.FromSize(region.Right - 5.0f, region.Top, 4.0f, region.Height)
                 Render.rect track Colors.shadow_1.O3
 
-                let thumb_height =
-                    max 24.0f (region.Height * float32 visible / float32 description_lines.Length)
-
-                let progress = float32 description_scroll / float32 description_max_scroll
+                let thumb_height = max 24.0f (region.Height * float32 visible / float32 total)
+                let progress = float32 offset / float32 (total - visible)
 
                 Render.rect
                     (Rect.FromSize(
@@ -594,9 +515,133 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                     ))
                     Colors.grey_2.O3
 
-            y <- body.Bottom
-            room <- false
-        | _ -> ()
+        let row_height = 30.0f
+        let line_height = 24.0f
+
+        let rating_column = body.Left + text_width * 0.75f
+        let msd_column = body.Left + text_width
+
+        // wrap the description up front so the two halves of the column can be sized to what they hold
+        let wrap_width = text_width - 12.0f
+
+        match details with
+        | Some d when d.Description <> "" ->
+            if description_width <> wrap_width then
+                description_width <- wrap_width
+                description_lines <- TextWrap.lines 17.0f wrap_width d.Description
+                description_scroll <- 0
+        | _ -> description_lines <- []
+
+        let header_height = 40.0f
+        let headers = if description_lines.IsEmpty then 1.0f else 2.0f
+        let available = max 60.0f (body.Bottom - y - header_height * headers)
+
+        let wanted_difficulties = float32 beatmaps.Length * row_height
+        let wanted_description = float32 description_lines.Length * line_height
+
+        let difficulties_height =
+            if description_lines.IsEmpty then
+                available
+            else
+                let share =
+                    if wanted_difficulties + wanted_description <= 0.0f then
+                        0.5f
+                    else
+                        wanted_difficulties / (wanted_difficulties + wanted_description)
+
+                // between 30% and 70% depending on what the two lists actually need
+                let balanced = available * max 0.3f (min 0.7f share)
+                min wanted_difficulties (max (available * 0.3f) balanced)
+
+        let difficulties_height = max (min 60.0f available) (min available difficulties_height)
+
+        let draw_difficulty (bm: MinoBeatmap) (row_top: float32) : unit =
+            Text.fill(
+                Style.font,
+                sprintf "%s %.2f" Icons.STAR bm.difficulty_rating,
+                Rect.FromSize(body.Left, row_top, 82.0f, 28.0f),
+                Colors.grey_1,
+                Alignment.LEFT
+            )
+
+            Text.fill(
+                Style.font,
+                bm.version,
+                Rect.FromSize(body.Left + 90.0f, row_top, max 100.0f (rating_column - body.Left - 100.0f), 28.0f),
+                Colors.white,
+                Alignment.LEFT
+            )
+
+            match Map.tryFind bm.id preview_ratings with
+            | Some r ->
+                Text.draw_aligned(
+                    Style.font,
+                    sprintf "IL %.2f" r.InterludeRating,
+                    17.0f,
+                    rating_column,
+                    row_top + 2.0f,
+                    Colors.green_accent,
+                    Alignment.RIGHT
+                )
+
+                match r.Msd with
+                | Some msd ->
+                    Text.draw_aligned(
+                        Style.font,
+                        sprintf "MSD %.1f" msd,
+                        17.0f,
+                        msd_column,
+                        row_top + 2.0f,
+                        Colors.cyan_accent,
+                        Alignment.RIGHT
+                    )
+                | None -> ()
+            | None -> ()
+
+        if beatmaps.Length > 1 then
+            header (sprintf "%s (%i)" %"beatmap_browser.details.difficulties" beatmaps.Length)
+        else
+            header (%"beatmap_browser.details.difficulties")
+
+        let difficulties_area = Rect.FromSize(body.Left, y, text_width, difficulties_height)
+        let visible_rows = max 1 (int (difficulties_area.Height / row_height))
+
+        difficulties_region <- difficulties_area
+        difficulties_max_scroll <- max 0 (beatmaps.Length - visible_rows)
+        difficulties_scroll <- max 0 (min difficulties_scroll difficulties_max_scroll)
+
+        let mutable row_top = difficulties_area.Top
+
+        for bm in beatmaps |> Array.skip difficulties_scroll |> Array.truncate visible_rows do
+            draw_difficulty bm row_top
+            row_top <- row_top + row_height
+
+        scrollbar difficulties_area difficulties_scroll beatmaps.Length visible_rows
+
+        y <- difficulties_area.Bottom
+
+        if not description_lines.IsEmpty then
+            header (%"beatmap_browser.details.description")
+
+            let description_area =
+                Rect.FromSize(body.Left, y, text_width, max 0.0f (body.Bottom - y))
+
+            let visible_lines = max 1 (int (description_area.Height / line_height))
+
+            description_region <- description_area
+            description_max_scroll <- max 0 (description_lines.Length - visible_lines)
+            description_scroll <- max 0 (min description_scroll description_max_scroll)
+
+            let mutable text_top = description_area.Top
+
+            for text in
+                description_lines |> List.skip description_scroll |> List.truncate visible_lines do
+                Text.draw_aligned(Style.font, text, 17.0f, description_area.Left, text_top, Colors.white, Alignment.LEFT)
+                text_top <- text_top + line_height
+
+            scrollbar description_area description_scroll description_lines.Length visible_lines
+
+            y <- description_area.Bottom
 
         // ------------------------------------------------ right column
         let mutable cy = body.Top
