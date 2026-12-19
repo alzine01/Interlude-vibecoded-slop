@@ -69,7 +69,7 @@ module BeatmapDownload =
                 set_status DownloadFailed
         )
 
-type private BeatmapImportCard(data: MinoBeatmapSet, activate: unit -> unit) as this =
+type private BeatmapImportCard(data: MinoBeatmapSet, activate: unit -> unit) =
     inherit
         Container(
             NodeType.Button(fun () ->

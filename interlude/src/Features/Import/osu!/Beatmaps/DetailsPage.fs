@@ -94,7 +94,7 @@ type private CommentsState =
     | LoadedComments
     | UnavailableComments
 
-type private BeatmapDetailsView(data: MinoBeatmapSet) as this =
+type private BeatmapDetailsView(data: MinoBeatmapSet) =
     inherit Container(NodeType.None)
 
     let hero_height = 250.0f

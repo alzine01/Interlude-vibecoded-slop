@@ -92,7 +92,7 @@ module OsuApi =
 
     let mutable private credentials: OsuApiCredentials = OsuApiCredentials.Default
     let mutable private credentials_loaded = false
-    let mutable private token: (string * DateTime) option = None
+    let mutable private cached_token: (string * DateTime) option = None
 
     let credentials_value () : OsuApiCredentials =
         if not credentials_loaded then
@@ -104,7 +104,7 @@ module OsuApi =
     let save_credentials (client_id: string, client_secret: string) : unit =
         credentials <- { ClientId = client_id.Trim(); ClientSecret = client_secret.Trim() }
         credentials_loaded <- true
-        token <- None
+        cached_token <- None
         credentials.Save()
 
     let is_configured () : bool =
@@ -140,7 +140,7 @@ module OsuApi =
                     | Some access_token when access_token.ValueKind = JsonValueKind.String ->
                         let lifetime = max 60.0 (OsuJson.float_prop "expires_in" root - 60.0)
                         let value = access_token.GetString()
-                        token <- Some(value, DateTime.UtcNow.AddSeconds lifetime)
+                        cached_token <- Some(value, DateTime.UtcNow.AddSeconds lifetime)
                         return Some value
                     | _ ->
                         Logging.Warn "osu! api token response had no access_token"
@@ -152,7 +152,7 @@ module OsuApi =
 
     let private get_token () : Async<string option> =
         async {
-            match token with
+            match cached_token with
             | Some (value, expiry) when DateTime.UtcNow < expiry -> return Some value
             | _ -> return! request_token ()
         }
