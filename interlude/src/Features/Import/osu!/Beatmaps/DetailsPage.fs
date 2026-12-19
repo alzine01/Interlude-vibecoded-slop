@@ -206,6 +206,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
     let cover_fade = Animation.Fade(0.0f)
     let mutable download_status = BeatmapDownloadStatus.NotDownloaded
     let mutable download_progress = 0.0f
+    let mutable download_task: TrackedTask option = None
     let mutable preview_ratings: Map<int, PreviewRating> = Map.empty
     let mutable unloaded = false
 
@@ -263,7 +264,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         match download_status with
         | BeatmapDownloadStatus.NotDownloaded -> Icons.DOWNLOAD + " " + %"beatmap_browser.details.download"
         | BeatmapDownloadStatus.Downloading ->
-            sprintf "%s %i%%" Icons.REFRESH_CW (int (download_progress * 100.0f))
+            sprintf "%s %s %i%%" Icons.X %"beatmap_browser.details.cancel" (int (download_progress * 100.0f))
         | BeatmapDownloadStatus.Installed -> Icons.CHECK + " " + %"beatmap_browser.details.installed"
         | BeatmapDownloadStatus.DownloadFailed -> Icons.X + " " + %"beatmap_browser.details.download_failed"
 
@@ -438,15 +439,23 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         }
         |> Async.Start
 
+    /// Starts the download, or stops it if it's already running
     member private this.Download() : unit =
-        if
+        if download_status = BeatmapDownloadStatus.Downloading then
+            match download_task with
+            | Some task -> task.Cancel()
+            | None -> ()
+        elif
             download_status = BeatmapDownloadStatus.NotDownloaded
             || download_status = BeatmapDownloadStatus.DownloadFailed
         then
-            BeatmapDownload.start
-                data
-                (fun s -> GameThread.defer(fun () -> download_status <- s))
-                (fun p -> GameThread.defer(fun () -> download_progress <- p))
+            download_task <-
+                Some(
+                    BeatmapDownload.start
+                        data
+                        (fun s -> GameThread.defer(fun () -> download_status <- s))
+                        (fun p -> GameThread.defer(fun () -> download_progress <- p))
+                )
 
     override this.Init(parent: Widget) : unit =
         this.LoadCover()
@@ -455,7 +464,16 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         this.LoadRatings()
 
         this.Add(
-            AngledButton(download_label, (fun () -> this.Download()), (fun () -> Colors.cyan.O3))
+            AngledButton(
+                download_label,
+                (fun () -> this.Download()),
+                (fun () ->
+                    if download_status = BeatmapDownloadStatus.Downloading then
+                        Colors.red_accent.O3
+                    else
+                        Colors.cyan.O3
+                )
+            )
                 .Position(Position.SliceB(60.0f).SliceL(0.0f, 300.0f)),
             AngledButton(
                 %"beatmap_browser.details.open",

@@ -120,17 +120,21 @@ type BeatmapDownloadStatus =
 
 module BeatmapDownload =
 
-    /// Downloads, converts and installs a beatmapset, reporting progress and outcome
+    /// Downloads, converts and installs a beatmapset, reporting progress and outcome.
+    /// The task it returns can be cancelled by the user, from the details page or the import queue
     let start
         (data: MinoBeatmapSet)
         (set_status: BeatmapDownloadStatus -> unit)
         (set_progress: float32 -> unit)
-        : unit =
+        : TrackedTask =
 
         set_status Downloading
         set_progress 0.0f
 
+        let cancellation = ImportCancellation()
         let task_tracking = TaskTracking.add data.title
+
+        task_tracking.WithCancel(fun () -> cancellation.Cancel()) |> ignore
 
         let progress_callback =
             fun p ->
@@ -144,7 +148,8 @@ module BeatmapDownload =
             OnlineImports.download_osu_set(
                 sprintf "https://catboy.best/d/%in" data.id,
                 Content.Library,
-                progress_callback
+                progress_callback,
+                cancellation
             )
 
         import_queue.Request(
@@ -165,11 +170,17 @@ module BeatmapDownload =
                 Content.TriggerChartAdded(result.FirstConvertedChart)
                 set_progress 1.0f
                 set_status Installed
+            | Error "Cancelled" ->
+                Logging.Info "Cancelled the import of %s" data.title
+                set_progress 0.0f
+                set_status NotDownloaded
             | Error reason ->
                 Logging.Error "Error importing %s: %s" data.title reason
                 Notifications.error(%"notification.install_song_failed", data.title)
                 set_status DownloadFailed
         )
+
+        task_tracking
 
 /// Star rating -> colour, cool for easy charts and hot for hard ones
 module private DifficultyColour =

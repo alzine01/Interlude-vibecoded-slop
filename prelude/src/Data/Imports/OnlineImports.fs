@@ -28,17 +28,37 @@ module OnlineImports =
         }
 
     let download_etterna_pack
-        (name: string, url: string, library: Library, progress: ProgressCallback)
+        (name: string, url: string, library: Library, progress: ProgressCallback, cancellation: ImportCancellation)
         : Async<Result<ConversionResult, string>> =
         async {
             try
                 let target =
                     Path.Combine(get_game_folder "Downloads", Guid.NewGuid().ToString() + ".zip")
 
-                match! WebServices.download_file.RequestAsync((url, target, Downloading >> progress)) with
+                if cancellation.IsCancelled then
+                    progress Cancelled
+                    return Error "Cancelled"
+                else
+
+                match!
+                    WebServices.download_file_cancellable.RequestAsync(
+                        (url, target, Downloading >> progress, fun () -> cancellation.IsCancelled)
+                    )
+                with
+                | false when cancellation.IsCancelled ->
+                    progress Cancelled
+
+                    if File.Exists target then
+                        FileSystemServices.delete_file.Request(target, ignore)
+
+                    return Error "Cancelled"
                 | false ->
                     progress Faulted
                     return Error "Download failure"
+                | true when cancellation.IsCancelled ->
+                    progress Cancelled
+                    FileSystemServices.delete_file.Request(target, ignore)
+                    return Error "Cancelled"
                 | true ->
                     match! FileSystemImports.convert_stepmania_pack_zip(target, name, library, progress) with
                     | Ok result ->
@@ -56,17 +76,37 @@ module OnlineImports =
         }
 
     let download_osu_set
-        (url: string, library: Library, progress: ProgressCallback)
+        (url: string, library: Library, progress: ProgressCallback, cancellation: ImportCancellation)
         : Async<Result<ConversionResult, string>> =
         async {
             try
                 let target =
                     Path.Combine(get_game_folder "Downloads", Guid.NewGuid().ToString() + ".osz")
 
-                match! WebServices.download_file.RequestAsync((url, target, Downloading >> progress)) with
+                if cancellation.IsCancelled then
+                    progress Cancelled
+                    return Error "Cancelled"
+                else
+
+                match!
+                    WebServices.download_file_cancellable.RequestAsync(
+                        (url, target, Downloading >> progress, fun () -> cancellation.IsCancelled)
+                    )
+                with
+                | false when cancellation.IsCancelled ->
+                    progress Cancelled
+
+                    if File.Exists target then
+                        FileSystemServices.delete_file.Request(target, ignore)
+
+                    return Error "Cancelled"
                 | false ->
                     progress Faulted
                     return Error "Download failure"
+                | true when cancellation.IsCancelled ->
+                    progress Cancelled
+                    FileSystemServices.delete_file.Request(target, ignore)
+                    return Error "Cancelled"
                 | true ->
                     match! FileSystemImports.auto_detect_import(target, library, progress) with
                     | Ok result ->
@@ -83,14 +123,16 @@ module OnlineImports =
                 return Error err.Message
         }
 
-    let download_by_origin (origin: ChartOrigin, library: Library, progress: ProgressCallback) =
+    let download_by_origin
+        (origin: ChartOrigin, library: Library, progress: ProgressCallback, cancellation: ImportCancellation)
+        =
         async {
             match origin with
 
             | ChartOrigin.Osu osu ->
                 // todo: download via md5 if available
                 let url = sprintf "https://catboy.best/d/%in" osu.BeatmapSetId
-                return! download_osu_set(url, library, progress)
+                return! download_osu_set(url, library, progress, cancellation)
 
             | ChartOrigin.Quaver _ ->
                 progress Faulted
@@ -101,7 +143,7 @@ module OnlineImports =
                 | Error reason ->
                     progress Faulted
                     return Error(sprintf "Error getting URL from EtternaOnline for '%s': %s" pack reason)
-                | Ok url -> return! download_etterna_pack(pack, url, library, progress)
+                | Ok url -> return! download_etterna_pack(pack, url, library, progress, cancellation)
         }
 
     open Prelude.Backbeat.Archive
@@ -112,13 +154,24 @@ module OnlineImports =
 
     // todo: ought to be internal due to its design
     let cdn_install
-        (folder: string, hash: string, chart: Chart, song: Song, chart_db: ChartDatabase)
+        (folder: string,
+         hash: string,
+         chart: Chart,
+         song: Song,
+         chart_db: ChartDatabase,
+         cancellation: ImportCancellation)
         : Async<Result<unit, string>> =
         async {
             let header = Archive.make_chart_header(chart, song)
 
             try
+                if cancellation.IsCancelled then
+                    raise ImportCancelled
+
                 let! response = httpclient.GetAsync("https://cdn.yavsrg.net/" + hash) |> Async.AwaitTask
+
+                if cancellation.IsCancelled then
+                    raise ImportCancelled
 
                 if not response.IsSuccessStatusCode then
                     return Error "Chart notes not found on server"
@@ -142,11 +195,15 @@ module OnlineImports =
                         let bg_path = Path.Combine(get_game_folder "Downloads", chart.BackgroundHash)
 
                         let! success =
-                            download_file.RequestAsync(
+                            download_file_cancellable.RequestAsync(
                                 "https://cdn.yavsrg.net/assets/" + chart.BackgroundHash,
                                 bg_path,
-                                ignore
+                                ignore,
+                                fun () -> cancellation.IsCancelled
                             )
+
+                        if cancellation.IsCancelled then
+                            raise ImportCancelled
 
                         if not success then
                             failwithf "Error downloading background '%s'" chart.BackgroundHash
@@ -164,11 +221,15 @@ module OnlineImports =
                         let audio_path = Path.Combine(get_game_folder "Downloads", chart.AudioHash)
 
                         let! success =
-                            download_file.RequestAsync(
+                            download_file_cancellable.RequestAsync(
                                 "https://cdn.yavsrg.net/assets/" + chart.AudioHash,
                                 audio_path,
-                                ignore
+                                ignore,
+                                fun () -> cancellation.IsCancelled
                             )
+
+                        if cancellation.IsCancelled then
+                            raise ImportCancelled
 
                         if not success then
                             failwithf "Error downloading audio '%s'" chart.BackgroundHash
@@ -191,7 +252,9 @@ module OnlineImports =
                     |> ignore
 
                     return Ok()
-            with err ->
+            with
+            | ImportCancelled -> return Error "Cancelled"
+            | err ->
                 // todo: specific exception type for asset errors, handle uncaught exceptions differently
                 return Error err.Message
         }

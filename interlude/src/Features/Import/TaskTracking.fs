@@ -3,6 +3,7 @@ namespace Interlude.Features.Import
 open Percyqaz.Common
 open Percyqaz.Flux.Windowing
 open Percyqaz.Flux.Graphics
+open Percyqaz.Flux.Input
 open Percyqaz.Flux.UI
 open Prelude
 open Prelude.Data
@@ -16,8 +17,32 @@ type TrackedTask(label: string) =
     let start = Timestamp.now()
 
     let mutable completed = ValueNone
+    let mutable cancellable = false
 
     do Logging.Debug "Queuing task '%s'" label
+
+    /// Begins cancelling whatever this task is doing
+    member val OnCancel: unit -> unit = ignore with get, set
+
+    /// Marks the task as stoppable by the user, with what should happen when they stop it
+    member this.WithCancel(action: unit -> unit) : TrackedTask =
+        this.OnCancel <- action
+        cancellable <- true
+        this
+
+    /// Whether there is still a cancel button worth showing
+    member this.CanCancel : bool =
+        cancellable
+        && (match this.Progress with
+            | Complete
+            | Faulted
+            | Cancelled -> false
+            | _ -> true)
+
+    member this.Cancel() : unit =
+        if this.CanCancel then
+            this.Progress <- Cancelled
+            this.OnCancel()
 
     member this.Progress
         with get () = lock this (fun () -> progress)
@@ -25,11 +50,14 @@ type TrackedTask(label: string) =
             lock
                 this
                 (fun () ->
-                    progress <- v
+                    // once a task has finished, late progress updates from the work it was doing are ignored
+                    if completed.IsNone then
+                        progress <- v
 
                     match progress with
                     | Faulted
-                    | Complete ->
+                    | Cancelled
+                    | Complete when completed.IsNone ->
                         let now = Timestamp.now()
 
                         Logging.Debug
@@ -70,9 +98,23 @@ module TaskTracking =
         | Processing(count, total) -> sprintf "%s %i / %i" Icons.DATABASE count total, Colors.grey_1
         | Complete -> Icons.CHECK, Colors.green_accent
         | Faulted -> Icons.ALERT_CIRCLE, Colors.red_accent
+        | Cancelled -> Icons.X, Colors.grey_1
         | Nested(label, count, total, inner) ->
             let text, color = fmt_progress inner
             sprintf "%s (%i / %i) | %s" label count total text, color
+
+    /// Where the cancel buttons of the visible tasks are, so a click on one can be caught
+    let private cancel_hotspots = ResizeArray<TrackedTask * Rect>()
+    let private cancel_room = 28.0f
+
+    /// Handles clicks on the cancel buttons drawn last frame
+    let update () : unit =
+        for task, rect in cancel_hotspots do
+            if task.CanCancel && Mouse.hover rect && Mouse.left_clicked () then
+                task.Cancel()
+
+        // the buttons are redrawn every frame, so a click can only ever hit one from the last frame
+        cancel_hotspots.Clear()
 
     let private draw_task (now: int64, opacity: float32, x: float32, y: float32, task: TrackedTask) : float32 =
         let fade_in_out =
@@ -112,10 +154,28 @@ module TaskTracking =
         Text.fill_b(
             Style.font,
             bottom_text,
-            bounds.SlicePercentR(0.3f).ShrinkB(15.0f).ShrinkX(10.0f),
+            bounds.SlicePercentR(0.3f).ShrinkB(15.0f).ShrinkX(10.0f).ShrinkR(cancel_room),
             (bottom_text_color.O4a(alpha), Colors.shadow_2.O4a(alpha)),
             Alignment.RIGHT
         )
+
+        // a little x so the user can stop a download they don't want
+        if task.CanCancel then
+            let cancel_button = Rect.FromSize(bounds.Right - 26.0f, bounds.Top + 4.0f, 22.0f, 22.0f)
+
+            Render.rect cancel_button (Colors.red_shadow.O4a(alpha))
+            Render.border 2.0f cancel_button (Colors.red_accent.O4a(alpha))
+
+            Text.fill_b(
+                Style.font,
+                Icons.X,
+                cancel_button,
+                (Colors.white.O4a(alpha), Colors.shadow_2.O4a(alpha)),
+                Alignment.CENTER
+            )
+
+            if opacity > 0.5f then
+                cancel_hotspots.Add((task, cancel_button))
 
         let bar_bounds = bounds.SliceB(15.0f).Shrink(5.0f)
 
@@ -129,6 +189,7 @@ module TaskTracking =
             Render.rect (bar_bounds.SlicePercentL(float32 i / float32 total)) (Colors.green_accent.O4a(alpha))
         | Complete -> Render.rect bar_bounds (Colors.green_accent.O4a(alpha))
         | Faulted -> Render.rect bar_bounds (Colors.red_accent.O4a(alpha))
+        | Cancelled -> Render.rect bar_bounds (Colors.grey_2.O4a(alpha))
         | Nested(_, i, total, _) ->
             Render.rect bar_bounds (Colors.cyan.O4a(alpha))
             Render.rect (bar_bounds.SlicePercentL(float32 i / float32 total)) (Colors.green_accent.O4a(alpha))
@@ -156,6 +217,8 @@ module TaskTracking =
             Alignment.CENTER
         )
 
+        cancel_hotspots.Clear()
+
         for task in list do
             y <- draw_task(now, opacity, x, y, task)
 
@@ -169,7 +232,8 @@ module TaskTracking =
         |> Seq.map _.Progress
         |> Seq.tryPick(
             function
-            | Complete -> None
+            | Complete
+            | Cancelled -> None
             | otherwise -> Some otherwise
         )
         |> Option.defaultValue Complete
@@ -201,6 +265,7 @@ type TaskProgressMiniBar() =
                 Render.rect (this.Bounds.SlicePercentL(float32 i / float32 total)) (Colors.green_accent.O4a(alpha))
             | Complete -> Render.rect this.Bounds (Colors.green_accent.O4a(alpha))
             | Faulted -> Render.rect this.Bounds (Colors.red_accent.O4a(alpha))
+            | Cancelled -> Render.rect this.Bounds (Colors.grey_2.O4a(alpha))
             | Nested(_, i, total, _) ->
                 Render.rect this.Bounds (Colors.cyan.O4a(alpha))
                 Render.rect (this.Bounds.SlicePercentL(float32 i / float32 total)) (Colors.green_accent.O4a(alpha))

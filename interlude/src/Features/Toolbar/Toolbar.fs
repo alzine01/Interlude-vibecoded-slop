@@ -181,6 +181,8 @@ type Toolbar() =
         if Screen.current_type <> ScreenType.SplashScreen then
             Content.Stats.AddGameTime(elapsed_ms)
 
+        TaskTracking.update()
+
         Toolbar.slideout_amount.Update(elapsed_ms)
 
         let moved =

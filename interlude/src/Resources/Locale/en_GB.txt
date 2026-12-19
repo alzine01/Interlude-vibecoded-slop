@@ -1,6 +1,7 @@
 #root
 beatmap_browser=Download osu! songs
 beatmap_browser.disclaimer=(Interlude is not affiliated with osu!, these downloads are provided through unofficial APIs)
+beatmap_browser.details.cancel=Cancel
 beatmap_browser.details.comments=Comments
 beatmap_browser.details.comments_loading=Loading comments...
 beatmap_browser.details.comments_need_api=Reading comments needs a free osu! api client - set one up with the button on the right
@@ -596,6 +597,7 @@ hud.undo_hint=Undo: %0
 hud.vertical_flip_all.success=All elements flipped vertically
 hud.vertical_flip_all.undo_hint=Press %0 to flip them back
 import.waiting=Waiting
+imports.cancel=Cancel
 imports.drag_and_drop_hint=For other imports, drop songs, packs, libraries and skins directly onto this window!
 imports.from_file=From file
 imports.from_folder=From folder

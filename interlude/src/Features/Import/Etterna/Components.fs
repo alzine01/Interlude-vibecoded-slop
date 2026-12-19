@@ -32,11 +32,22 @@ type EtternaPackCard(data: EtternaOnlinePack) as this =
     // todo: check if a chart exists with this pack as its source
     let mutable status = NotDownloaded
 
+    let mutable tracked_task: TrackedTask option = None
+
     let download () =
-        if status <> Downloading then
+        if status = Downloading then
+            // clicking the pack again stops the download
+            match tracked_task with
+            | Some task -> task.Cancel()
+            | None -> ()
+        else
             progress <- 0.0f
 
+            let cancellation = ImportCancellation()
             let task_tracking = TaskTracking.add data.name
+
+            task_tracking.WithCancel(fun () -> cancellation.Cancel()) |> ignore
+            tracked_task <- Some task_tracking
 
             let progress_callback =
                 fun p ->
@@ -47,7 +58,13 @@ type EtternaPackCard(data: EtternaOnlinePack) as this =
                     task_tracking.Progress <- p
 
             let task =
-                OnlineImports.download_etterna_pack(data.name, data.download, Content.Library, progress_callback)
+                OnlineImports.download_etterna_pack(
+                    data.name,
+                    data.download,
+                    Content.Library,
+                    progress_callback,
+                    cancellation
+                )
 
             import_queue.Request(
                 task,
@@ -67,6 +84,10 @@ type EtternaPackCard(data: EtternaOnlinePack) as this =
                     Content.TriggerChartAdded(result.FirstConvertedChart)
                     progress <- 1.0f
                     status <- Installed
+                | Error "Cancelled" ->
+                    Logging.Info "Cancelled the install of %s" data.name
+                    progress <- 0.0f
+                    status <- NotDownloaded
                 | Error reason ->
                     Logging.Error "Error installing %s: %s" data.name reason
                     Notifications.error(%"notification.install_pack_failed", data.name)
