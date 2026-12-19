@@ -8,6 +8,7 @@ Adds score-based MinaCalc SSR to the post-play screen.
 Adjusts the results layout to separate the native rating, MSD, SSR, Dan estimate, and combo.
 Includes source changes ported toward Interlude 0.7.28.9.
 The integration is experimental. Ratings may differ slightly from other sites or Etterna depending on chart conversion and calculation inputs. On an incomplete or failed play, SSR may be unavailable; chart MSD is a separate rating and does not depend on completing a play.
+If the MinaCalc bridge executable is missing, MSD falls back to the bundled `DanCalc/msd.exe` (the same tool the dan estimate uses), so the MSD label keeps working; SSR still needs the bridge.
 
 Build on Windows
 This is a source repository, not a ready-to-run game package. Install the prerequisites described in the upstream build documentation, including Git, the .NET SDK, Rust/Cargo, and any required native build tools.

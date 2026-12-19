@@ -8,6 +8,7 @@ open System.Text.Json
 open Percyqaz.Common
 open Prelude
 open Prelude.Charts
+open Prelude.Calculator.Dan
 
 [<CLIMutable>]
 type MinaCalcScores =
@@ -92,7 +93,7 @@ module MinaCalcRating =
                 let message =
                     String.Join(
                         "\n  ",
-                        Array.append [| "MinaCalc bridge executable not found - MSD/SSR will be unavailable." |] (candidate_paths ())
+                        Array.append [| "MinaCalc bridge executable not found - falling back to DanCalc msd.exe for MSD (SSR unavailable)." |] (candidate_paths ())
                     )
 
                 Logging.Warn
@@ -190,3 +191,27 @@ module MinaCalcRating =
         | keys, _ ->
             diagnostic (sprintf "unsupported key count=%i" keys)
             None
+
+    /// Chart MSD from the bundled DanCalc msd.exe, which ships with every build.
+    /// Used as a fallback when the MinaCalc bridge is not available, so MSD keeps working without it.
+    /// (MinaCalc's own msd.exe only answers for 4K and 7K charts)
+    let calculate_overall_msd_fallback (rate: Rate) (chart: NoteData) : float32 option =
+        try
+            Msd.calculate (rate, chart)
+            |> Option.map (fun scores ->
+                let overall =
+                    if scores.Overall > 0.0 then
+                        scores.Overall
+                    else
+                        Msd.overall_msd scores
+
+                float32 overall
+            )
+        with _ ->
+            None
+
+    /// Chart MSD from the bridge, falling back to the bundled DanCalc msd.exe
+    let calculate_overall_msd (rate: Rate) (chart: NoteData) : float32 option =
+        match calculate rate chart 0.93 with
+        | Some scores -> Some scores.Overall
+        | None -> calculate_overall_msd_fallback rate chart
