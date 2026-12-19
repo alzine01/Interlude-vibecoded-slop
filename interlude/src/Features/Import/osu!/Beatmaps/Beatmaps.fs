@@ -27,6 +27,8 @@ type BeatmapBrowserPage() =
     let WIDTH = 1400.0f
     let MARGIN_TOP = 20.0f
 
+    let thumbnails = BeatmapThumbnails()
+
     let items =
         FlowContainer.Vertical<BeatmapImportCard>(BeatmapImportCard.HEIGHT, Spacing = Style.PADDING * 3.0f)
 
@@ -62,7 +64,9 @@ type BeatmapBrowserPage() =
                 | Some search_results ->
                     for mapset in search_results do
                         if mapset.beatmaps |> Seq.exists(fun beatmap -> beatmap.cs >= 3 && beatmap.cs <= 10) then
-                            items.Add(BeatmapImportCard(mapset, fun () -> BeatmapDetailsPage(mapset).Show()))
+                            items.Add(
+                                BeatmapImportCard(mapset, (fun () -> BeatmapDetailsPage(mapset).Show()), thumbnails.Get)
+                            )
 
                     if search_results.Length >= 50 then
                         when_at_bottom <- Some action_at_bottom
@@ -137,6 +141,8 @@ type BeatmapBrowserPage() =
                             "submitted_date", %"beatmap_browser.sort.date"
                             "beatmaps.difficulty_rating", %"beatmap_browser.sort.difficulty"
                             "favourite_count", %"beatmap_browser.sort.favourites"
+                            "title", %"beatmap_browser.sort.title"
+                            "artist", %"beatmap_browser.sort.artist"
                         ],
                         "Sort",
                         query_order
@@ -172,6 +178,10 @@ type BeatmapBrowserPage() =
 
     // page parts are rotated around to give correct draw order for the dropdowns in the header
     override this.Content() : Widget = header
+
+    override this.Init(parent: Widget) : unit =
+        this.OnClose(fun () -> thumbnails.Dispose())
+        base.Init(parent)
 
     override this.Footer() : Widget =
         begin_search search_text.Value

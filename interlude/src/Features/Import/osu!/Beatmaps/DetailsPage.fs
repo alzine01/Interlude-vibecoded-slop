@@ -608,6 +608,35 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                 comment_line (String.concat "        " parts) 16.0f Colors.grey_1 26.0f
         | None -> ()
 
+        // "2026-01-28T13:24:01Z" -> "2026-01-28"
+        let short_date (iso: string) : string =
+            if iso.Length >= 10 then iso.Substring(0, 10) else iso
+
+        match details with
+        | Some d when d.Rating > 0.0 || d.RankedDate <> "" || d.SubmittedDate <> "" ->
+            let parts =
+                [
+                    if d.Rating > 0.0 then
+                        yield sprintf "%s:  %.1f / 10" %"beatmap_browser.details.rating" d.Rating
+
+                    if d.RankedDate <> "" then
+                        yield sprintf "%s:  %s" %"beatmap_browser.details.ranked" (short_date d.RankedDate)
+                    elif d.SubmittedDate <> "" then
+                        yield sprintf "%s:  %s" %"beatmap_browser.details.submitted" (short_date d.SubmittedDate)
+                ]
+
+            if not parts.IsEmpty then
+                comment_line (String.concat "        " parts) 16.0f Colors.grey_1 26.0f
+        | _ -> ()
+
+        match details with
+        | Some d when d.Nominators.Length > 0 ->
+            comment_line (%"beatmap_browser.details.nominated_by") 15.0f Colors.grey_2 24.0f
+
+            for text in TextWrap.lines 16.0f comments_width (String.concat ", " d.Nominators) |> List.truncate 2 do
+                comment_line text 16.0f Colors.grey_1 22.0f
+        | _ -> ()
+
         if tags_text <> "" then
             comment_line (%"beatmap_browser.details.tags") 15.0f Colors.grey_2 24.0f
             cy <- chips comments_left comments_width cy (tags_text.Split(' ', StringSplitOptions.RemoveEmptyEntries))

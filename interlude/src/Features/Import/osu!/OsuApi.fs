@@ -24,6 +24,10 @@ type OsuBeatmapsetDetails =
         Genre: string
         Language: string
         Packs: string array
+        Nominators: string array
+        RankedDate: string
+        SubmittedDate: string
+        Rating: float
     }
 
 type OsuComment =
@@ -162,6 +166,55 @@ module OsuImages =
                 return None
         }
 
+    let private thumbnail_folder = Path.Combine(folder, "card")
+
+    let card_url (beatmapset_id: int) : string =
+        sprintf "https://assets.ppy.sh/beatmaps/%i/covers/card.jpg" beatmapset_id
+
+    /// Trims a cover down to a square for the little thumbnails in search results
+    let private crop_to_square (image: Bitmap) : Bitmap =
+        let size = min image.Width image.Height
+
+        if size <= 0 then
+            image
+        else
+            let left = (image.Width - size) / 2
+            let top = (image.Height - size) / 2
+
+            if left = 0 && top = 0 && size = image.Width then
+                image
+            else
+                let cropped = new Bitmap(size, size)
+
+                for y in 0 .. size - 1 do
+                    for x in 0 .. size - 1 do
+                        cropped.[x, y] <- image.[left + x, top + y]
+
+                image.Dispose()
+                cropped
+
+    let get_thumbnail (beatmapset_id: int) : Async<Bitmap option> =
+        async {
+            Directory.CreateDirectory thumbnail_folder |> ignore
+            let path = Path.Combine(thumbnail_folder, sprintf "%i.jpg" beatmapset_id)
+
+            try
+                if File.Exists path then
+                    let stream = File.Open(path, FileMode.Open)
+                    return! Bitmap.from_stream_async true stream
+                else
+                    match! WebServices.download_image.RequestAsync(card_url beatmapset_id) with
+                    | Some image ->
+                        let square = crop_to_square image
+                        let clone = square.Clone()
+                        ImageServices.save_image_jpg.Request((square, path), square.Dispose)
+                        return Some clone
+                    | None -> return None
+            with err ->
+                Logging.Debug "Could not load thumbnail for beatmapset %i: %O" beatmapset_id err
+                return None
+        }
+
 module OsuApi =
 
     let private http =
@@ -290,6 +343,37 @@ module OsuApi =
                     |> Array.ofSeq
                 | _ -> [||]
 
+            let nominators =
+                let related_users =
+                    match OsuJson.try_prop "related_users" root with
+                    | Some users when users.ValueKind = JsonValueKind.Array ->
+                        users.EnumerateArray()
+                        |> Seq.map(fun user -> OsuJson.int_prop "id" user, OsuJson.string_prop "username" user)
+                        |> Seq.filter(fun (_, username) -> username <> "")
+                        |> Map.ofSeq
+                    | _ -> Map.empty
+
+                match OsuJson.try_prop "current_nominations" root with
+                | Some nominations when nominations.ValueKind = JsonValueKind.Array ->
+                    nominations.EnumerateArray()
+                    |> Seq.choose(fun nomination ->
+                        let was_reset =
+                            match OsuJson.try_prop "reset" nomination with
+                            | Some reset -> reset.ValueKind = JsonValueKind.True
+                            | None -> false
+
+                        if was_reset then
+                            None
+                        else
+                            let user_id = OsuJson.int_prop "user_id" nomination
+
+                            match Map.tryFind user_id related_users with
+                            | Some username -> Some username
+                            | None -> if user_id > 0 then Some(sprintf "user %i" user_id) else None
+                    )
+                    |> Array.ofSeq
+                | _ -> [||]
+
             Some
                 {
                     CoverUrl = cover
@@ -301,6 +385,10 @@ module OsuApi =
                     Genre = named "genre"
                     Language = named "language"
                     Packs = packs
+                    Nominators = nominators
+                    RankedDate = OsuJson.string_prop "ranked_date" root
+                    SubmittedDate = OsuJson.string_prop "submitted_date" root
+                    Rating = OsuJson.float_prop "rating" root
                 }
         with err ->
             Logging.Warn "Could not parse osu! beatmapset details: %O" err

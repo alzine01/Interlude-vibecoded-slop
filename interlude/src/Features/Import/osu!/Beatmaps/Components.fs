@@ -1,9 +1,11 @@
 namespace Interlude.Features.Import.Osu
 
+open System
 open Percyqaz.Common
 open Percyqaz.Flux.Graphics
 open Percyqaz.Flux.Input
 open Percyqaz.Flux.UI
+open Percyqaz.Flux.Windowing
 open Prelude
 open Prelude.Data.Imports
 open Interlude.Content
@@ -69,7 +71,70 @@ module BeatmapDownload =
                 set_status DownloadFailed
         )
 
-type private BeatmapImportCard(data: MinoBeatmapSet, activate: unit -> unit) =
+/// Star rating -> colour, cool for easy charts and hot for hard ones
+module private DifficultyColour =
+
+    let private colours =
+        [|
+            0xFF_55C8FFu // light blue
+            0xFF_43E0DFu // cyan
+            0xFF_43EF70u // green
+            0xFF_C3F05Du // lime
+            0xFF_FFE670u // yellow
+            0xFF_FFB35Cu // orange
+            0xFF_FF855Cu // salmon
+            0xFF_FF5D79u // red-pink
+            0xFF_FF5DC8u // pink
+            0xFF_D06CFFu // purple
+        |]
+
+    let of_stars (stars: float) : Color =
+        let index = int (Math.Floor stars) |> max 0 |> min (colours.Length - 1)
+        Color.FromArgb(int colours.[index])
+
+/// Cover art thumbnails for the search results, fetched lazily and released with the page
+type BeatmapThumbnails() =
+
+    let sprites = System.Collections.Generic.Dictionary<int, Sprite>()
+    let requested = System.Collections.Generic.HashSet<int>()
+    let mutable disposed = false
+
+    member this.Get(beatmapset_id: int) : Sprite option =
+        match sprites.TryGetValue beatmapset_id with
+        | true, sprite -> Some sprite
+        | _ ->
+            if not disposed && requested.Add beatmapset_id then
+                async {
+                    let! bitmap = OsuImages.get_thumbnail beatmapset_id
+
+                    match bitmap with
+                    | Some bitmap ->
+                        GameThread.defer(fun () ->
+                            if disposed then
+                                bitmap.Dispose()
+                            else
+                                sprites.[beatmapset_id] <-
+                                    Sprite.upload_one
+                                        false
+                                        LinearSampling
+                                        (SpriteUpload.OfImage(sprintf "OSU_THUMBNAIL_%i" beatmapset_id, bitmap))
+                        )
+                    | None -> ()
+                }
+                |> Async.Start
+
+            None
+
+    member this.Dispose() : unit =
+        disposed <- true
+
+        for sprite in sprites.Values do
+            Sprite.destroy sprite |> ignore
+
+        sprites.Clear()
+
+type private BeatmapImportCard
+    (data: MinoBeatmapSet, activate: unit -> unit, get_thumbnail: int -> Sprite option) =
     inherit
         Container(
             NodeType.Button(fun () ->
@@ -78,35 +143,34 @@ type private BeatmapImportCard(data: MinoBeatmapSet, activate: unit -> unit) =
             )
         )
 
-    static let STAT_WIDTH = 150.0f
+    static member HEIGHT = 120.0f
 
-    let fill, border, ranked_status =
+    let fill, border, status_text =
         match data.status with
-        | "ranked" -> Colors.cyan, Colors.cyan_accent, %"beatmap_browser.status.ranked"
+        | "ranked"
+        | "approved" -> Colors.cyan, Colors.cyan_accent, %"beatmap_browser.status.ranked"
         | "qualified" -> Colors.green, Colors.green_accent, %"beatmap_browser.status.qualified"
         | "loved" -> Colors.pink, Colors.pink_accent, %"beatmap_browser.status.loved"
         | "pending" -> Colors.grey_2, Colors.grey_1, %"beatmap_browser.status.pending"
         | "wip" -> Colors.grey_2, Colors.grey_1, %"beatmap_browser.status.wip"
-        | "graveyard"
         | _ -> Colors.grey_2, Colors.grey_1, %"beatmap_browser.status.graveyard"
 
-    let beatmaps = data.beatmaps |> Array.filter(fun x -> x.mode = "mania")
+    let beatmaps =
+        data.beatmaps
+        |> Array.filter(fun bm -> bm.mode = "mania")
+        |> Array.sortBy(fun bm -> bm.difficulty_rating)
 
     let keymodes_string =
         let modes =
             beatmaps
-            |> Seq.map(fun bm -> int bm.cs)
-            |> Seq.filter(fun k -> k >= 3 && k <= 10)
-            |> Seq.distinct
-            |> Seq.sort
-            |> Array.ofSeq
+            |> Array.map(fun bm -> int bm.cs)
+            |> Array.filter(fun k -> k >= 3 && k <= 10)
+            |> Array.distinct
+            |> Array.sort
 
-        if modes.Length > 3 then
-            sprintf "%i-%iK" modes.[0] modes.[modes.Length - 1]
-        else
-            modes |> Seq.map(fun k -> sprintf "%iK" k) |> String.concat ", "
-
-    static member HEIGHT = 80.0f
+        if modes.Length = 0 then ""
+        elif modes.Length > 3 then sprintf "%i-%iK" modes.[0] modes.[modes.Length - 1]
+        else modes |> Array.map(sprintf "%iK") |> String.concat ", "
 
     override this.Init(parent: Widget) : unit =
         this.Add(
@@ -126,128 +190,111 @@ type private BeatmapImportCard(data: MinoBeatmapSet, activate: unit -> unit) =
     override this.Draw() : unit =
         base.Draw()
 
-        Text.fill_b(
-            Style.font,
-            data.title,
-            this.Bounds.SliceT(45.0f).Shrink(Style.PADDING * 2.0f, 0.0f),
-            Colors.text,
-            Alignment.LEFT
-        )
+        let inner = this.Bounds.Shrink(Style.PADDING * 2.0f)
+        let thumb = inner.SliceL(inner.Height)
+        Render.rect thumb Colors.shadow_1.O3
+
+        match get_thumbnail data.id with
+        | Some sprite -> Render.sprite thumb Color.White sprite
+        | None ->
+            Text.fill_b(Style.font, Icons.MUSIC, thumb.Shrink(Style.PADDING * 4.0f), (Colors.grey_2, Colors.shadow_1), Alignment.CENTER)
+
+        let text_area = inner.ShrinkL(inner.Height + Style.PADDING * 3.0f)
+        let stats_width = 150.0f
+        let body = text_area.ShrinkR(stats_width)
+
+        let line (y: float32) (height: float32) = Rect.FromSize(body.Left, y, body.Width, height)
+
+        Text.fill_b(Style.font, data.title, line inner.Top 32.0f, Colors.text, Alignment.LEFT)
 
         Text.fill_b(
             Style.font,
-            data.artist + "  •  " + data.creator,
-            this.Bounds.SliceB(45.0f).Shrink(Style.PADDING * 2.0f, Style.PADDING),
+            sprintf "%s %s" %"beatmap_browser.card.by" data.artist,
+            line (inner.Top + 28.0f) 24.0f,
             Colors.text_subheading,
             Alignment.LEFT
         )
 
-        let download_bounds =
-            this.Bounds.SliceR(BeatmapImportCard.HEIGHT).Shrink(Style.PADDING * 2.0f)
-
-        Render.rect download_bounds Colors.shadow_2.O2
-
         Text.fill_b(
             Style.font,
-            Icons.CHEVRON_RIGHT,
-            download_bounds.Shrink(Style.PADDING * 2.0f),
-            (if this.Focused then Colors.text_yellow_2 else Colors.text),
-            Alignment.CENTER
+            sprintf "%s %s   •   %s" %"beatmap_browser.card.mapped_by" data.creator keymodes_string,
+            line (inner.Top + 52.0f) 22.0f,
+            Colors.grey_2,
+            Alignment.LEFT
         )
 
-        let status =
-            this.Bounds.ShrinkR(BeatmapImportCard.HEIGHT).SlicePercentB(0.5f).SliceR(STAT_WIDTH).ShrinkT(Style.PADDING)
+        let stats_y = inner.Top + 34.0f
 
-        Render.rect status Colors.shadow_2.O2
-
-        Text.fill_b(
+        Text.draw_aligned(
             Style.font,
-            ranked_status,
-            status.Shrink(Style.PADDING, 0.0f).ShrinkB(Style.PADDING),
-            (border, Colors.shadow_2),
-            Alignment.CENTER
+            sprintf "%s %s" Icons.PLAY (data.play_count.ToString("N0")),
+            17.0f,
+            inner.Right,
+            stats_y,
+            Colors.grey_1,
+            Alignment.RIGHT
         )
 
-        let favourites =
-            this.Bounds.ShrinkR(BeatmapImportCard.HEIGHT).SlicePercentT(0.5f).SliceR(STAT_WIDTH).ShrinkB(Style.PADDING)
-
-        Render.rect favourites Colors.shadow_2.O2
-
-        Text.fill_b(
+        Text.draw_aligned(
             Style.font,
-            (sprintf "%s %i" Icons.HEART data.favourite_count),
-            favourites.Shrink(Style.PADDING, 0.0f).ShrinkB(Style.PADDING),
-            Colors.text_subheading,
-            Alignment.CENTER
+            sprintf "%s %s" Icons.HEART (data.favourite_count.ToString("N0")),
+            17.0f,
+            inner.Right,
+            stats_y + 24.0f,
+            Colors.grey_1,
+            Alignment.RIGHT
         )
 
-        let keymodes =
-            this.Bounds
-                .ShrinkR(BeatmapImportCard.HEIGHT)
-                .SlicePercentB(0.5f)
-                .ShrinkR(STAT_WIDTH + Style.PADDING)
-                .SliceR(STAT_WIDTH)
-                .ShrinkT(Style.PADDING)
+        let pill = Rect.FromSize(inner.Right - 130.0f, inner.Top, 130.0f, 28.0f)
+        Render.rect pill border.O2
+        Text.fill_b(Style.font, status_text, pill.Shrink(6.0f, 3.0f), (border, Colors.shadow_2), Alignment.CENTER)
 
-        Render.rect keymodes Colors.shadow_2.O2
+        // one little bar per difficulty, coloured by its star rating
+        let mutable x = body.Left
 
-        Text.fill_b(
-            Style.font,
-            keymodes_string,
-            keymodes.Shrink(Style.PADDING, 0.0f).ShrinkB(Style.PADDING),
-            Colors.text_subheading,
-            Alignment.CENTER
-        )
+        for bm in beatmaps |> Array.truncate 24 do
+            Render.rect
+                (Rect.FromSize(x, inner.Bottom - 13.0f, 7.0f, 13.0f))
+                (DifficultyColour.of_stars bm.difficulty_rating)
 
-        let playcount =
-            this.Bounds
-                .ShrinkR(BeatmapImportCard.HEIGHT)
-                .SlicePercentT(0.5f)
-                .ShrinkR(STAT_WIDTH + Style.PADDING)
-                .SliceR(STAT_WIDTH)
-                .ShrinkB(Style.PADDING)
+            x <- x + 10.0f
 
-        Render.rect playcount Colors.shadow_2.O2
+        if this.Focused then
+            let row_height = 34.0f
 
-        Text.fill_b(
-            Style.font,
-            (sprintf "%s %i" Icons.PLAY data.play_count),
-            playcount.Shrink(Style.PADDING, 0.0f).ShrinkB(Style.PADDING),
-            Colors.text_subheading,
-            Alignment.CENTER
-        )
-
-        if this.Focused && Mouse.x() > this.Bounds.Right - 600.0f then
             let popover_bounds =
                 Rect.FromSize(
-                    this.Bounds.Right - 600.0f,
-                    this.Bounds.Bottom + Style.PADDING * 2.0f,
-                    600.0f,
-                    45.0f * float32 beatmaps.Length
+                    this.Bounds.Right - 580.0f,
+                    this.Bounds.Bottom + Style.PADDING,
+                    580.0f,
+                    row_height * float32 beatmaps.Length + Style.PADDING * 2.0f
                 )
 
             Render.rect popover_bounds Colors.shadow_2.O3
-            let mutable y = 0.0f
+            let mutable y = popover_bounds.Top + Style.PADDING
 
-            for beatmap in beatmaps do
+            for bm in beatmaps do
+                let row = Rect.FromSize(popover_bounds.Left, y, popover_bounds.Width, row_height)
+
+                Render.rect (Rect.FromSize(row.Left + 10.0f, row.Top + 9.0f, 6.0f, 16.0f)) (DifficultyColour.of_stars bm.difficulty_rating)
+
                 Text.fill_b(
                     Style.font,
-                    beatmap.version,
-                    popover_bounds.SliceT(45.0f).Translate(0.0f, y).Shrink(10.0f, 5.0f),
+                    bm.version,
+                    row.Translate(22.0f, 0.0f).Shrink(10.0f, 3.0f),
                     Colors.text,
                     Alignment.LEFT
                 )
 
                 Text.fill_b(
                     Style.font,
-                    sprintf "%.2f*" beatmap.difficulty_rating,
-                    popover_bounds.SliceT(45.0f).Translate(0.0f, y).Shrink(10.0f, 5.0f),
+                    sprintf "%s %.2f" Icons.STAR bm.difficulty_rating,
+                    row.Shrink(10.0f, 3.0f),
                     Colors.text,
                     Alignment.RIGHT
                 )
 
-                y <- y + 45.0f
-
+                y <- y + row_height
 
 type SortingDropdown =
 
