@@ -1,0 +1,102 @@
+name: Build source and Windows x64 release
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source and submodules
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+          submodules: recursive
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install LLVM for MinaCalc
+        shell: pwsh
+        run: |
+          choco install llvm --no-progress -y
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+
+      - name: Create self-contained source ZIP (includes submodules)
+        shell: pwsh
+        run: |
+          @'
+          import os
+          import zipfile
+          from pathlib import Path
+
+          root = Path.cwd()
+          out = root / "Interlude-source-with-submodules.zip"
+          skipped_dirs = {".git", "target", "bin", "obj"}
+          skipped_root_dirs = {"releases"}
+
+          with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+              for current, dirs, files in os.walk(root):
+                  current_path = Path(current)
+                  rel_dir = current_path.relative_to(root)
+                  dirs[:] = [
+                      d for d in dirs
+                      if d not in skipped_dirs
+                      and not (len(rel_dir.parts) == 0 and d in skipped_root_dirs)
+                  ]
+                  for filename in files:
+                      if filename in {".git", "make_source_zip.py"}:
+                          continue
+                      path = current_path / filename
+                      if path == out:
+                          continue
+                      rel_path = path.relative_to(root)
+                      archive.write(path, Path(root.name) / rel_path)
+          '@ | Set-Content -Encoding utf8 make_source_zip.py
+          python make_source_zip.py
+
+      - name: Build MinaCalc bridge
+        run: cargo build --release --manifest-path tools/minacalc-bridge/Cargo.toml
+
+      - name: Package Windows x64 game
+        shell: bash
+        run: bash scripts/yavsrg.sh pack_win_x64
+
+      - name: Add MinaCalc bridge and create x64 ZIP
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force releases/Interlude-win64/MinaCalc | Out-Null
+          Copy-Item tools/minacalc-bridge/target/release/interlude-minacalc-bridge.exe releases/Interlude-win64/MinaCalc/
+          Compress-Archive -Path releases/Interlude-win64 -DestinationPath releases/Interlude-win64-MinaCalc.zip -Force
+
+      - name: Attach both ZIPs to GitHub Release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            Interlude-source-with-submodules.zip
+            releases/Interlude-win64-MinaCalc.zip
+
+      - name: Save both ZIPs as workflow artifacts
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Interlude-source-and-windows-x64
+          path: |
+            Interlude-source-with-submodules.zip
+            releases/Interlude-win64-MinaCalc.zip
