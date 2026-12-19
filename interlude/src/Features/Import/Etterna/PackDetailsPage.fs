@@ -191,6 +191,61 @@ type private SongChartsPanel(pack: EtternaOnlinePack, song: EtternaOnlineSong) =
             Alignment.LEFT
         )
 
+/// A single song's page: its banner, its charts and the pack it comes from
+type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: EtternaArt) =
+    inherit Page()
+
+    override this.Content() : Widget =
+        let author = EtternaText.t song.author
+
+        let stats_line =
+            [
+                if author <> "" then
+                    yield sprintf "%s %s" %"etterna_pack_browser.card.steps_by" author
+
+                yield sprintf "%s %s" Icons.PLAY (song.play_count.ToString "N0")
+
+                let length = EtternaSong.length_string song
+
+                if length <> "" then
+                    yield sprintf "%s %s" Icons.CLOCK length
+
+                let bpm = EtternaSong.bpm_string song
+
+                if bpm <> "" then
+                    yield sprintf "%s %s" Icons.ACTIVITY bpm
+            ]
+            |> String.concat "   •   "
+
+        let artwork = EtternaText.t song.bannerTinyThumb
+
+        let artwork =
+            if artwork <> "" then artwork else EtternaText.t song.backgroundTinyThumb
+
+        let banner =
+            BannerView(
+                art,
+                sprintf "ETTERNA_SONG_%i" song.id,
+                artwork,
+                EtternaText.t song.name,
+                sprintf "%s %s" %"etterna_pack_browser.card.by" (EtternaText.t song.artist),
+                stats_line,
+                sprintf "%s %s" %"etterna_pack_browser.appears_in" (EtternaText.t pack.name)
+            )
+
+        NavigationContainer
+            .Column()
+            .With(
+                banner.Position(Position.SliceT(180.0f)),
+                SongChartsPanel(pack, song)
+                    .Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceL(340.0f)),
+                PackStatsPanel(pack).Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f)),
+                PackDownloadButton(pack)
+                    .Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f))
+            )
+
+    override this.Title = EtternaText.t song.name
+
 /// The songs of a pack, fetched a page at a time
 type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
     inherit Page()
@@ -260,7 +315,8 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
     let download_button = PackDownloadButton(pack)
 
     override this.Content() : Widget =
-        Container()
+        NavigationContainer
+            .Column()
             .With(
                 banner.Position(Position.SliceT(180.0f)),
                 download_button.Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f)),
@@ -296,57 +352,3 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
             when_at_bottom <- None
 
     override this.Title = EtternaText.t pack.name
-
-/// A single song's page: its banner, its charts and the pack it comes from
-type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: EtternaArt) =
-    inherit Page()
-
-    override this.Content() : Widget =
-        let author = EtternaText.t song.author
-
-        let stats_line =
-            [
-                if author <> "" then
-                    yield sprintf "%s %s" %"etterna_pack_browser.card.steps_by" author
-
-                yield sprintf "%s %s" Icons.PLAY (song.play_count.ToString "N0")
-
-                let length = EtternaSong.length_string song
-
-                if length <> "" then
-                    yield sprintf "%s %s" Icons.CLOCK length
-
-                let bpm = EtternaSong.bpm_string song
-
-                if bpm <> "" then
-                    yield sprintf "%s %s" Icons.ACTIVITY bpm
-            ]
-            |> String.concat "   •   "
-
-        let artwork = EtternaText.t song.bannerTinyThumb
-
-        let artwork =
-            if artwork <> "" then artwork else EtternaText.t song.backgroundTinyThumb
-
-        let banner =
-            BannerView(
-                art,
-                sprintf "ETTERNA_SONG_%i" song.id,
-                artwork,
-                EtternaText.t song.name,
-                sprintf "%s %s" %"etterna_pack_browser.card.by" (EtternaText.t song.artist),
-                stats_line,
-                sprintf "%s %s" %"etterna_pack_browser.appears_in" (EtternaText.t pack.name)
-            )
-
-        Container()
-            .With(
-                banner.Position(Position.SliceT(180.0f)),
-                SongChartsPanel(pack, song)
-                    .Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceL(340.0f)),
-                PackStatsPanel(pack).Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f)),
-                PackDownloadButton(pack)
-                    .Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f))
-            )
-
-    override this.Title = EtternaText.t song.name

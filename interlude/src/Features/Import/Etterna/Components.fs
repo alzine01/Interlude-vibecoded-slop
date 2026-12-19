@@ -5,6 +5,7 @@ open System.Collections.Generic
 open Percyqaz.Common
 open Percyqaz.Flux.Graphics
 open Percyqaz.Flux.UI
+open Percyqaz.Flux.Windowing
 open Prelude
 open Prelude.Data
 open Prelude.Data.Imports
@@ -67,7 +68,7 @@ module EtternaPackDownload =
 
         let progress_callback (p: TaskProgress) =
             match p with
-            | Downloading percent -> progress_values.[pack.id] <- percent
+            | Data.Downloading percent -> progress_values.[pack.id] <- percent
             | _ -> ()
 
             task_tracking.Progress <- p
