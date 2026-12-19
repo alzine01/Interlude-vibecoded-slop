@@ -41,3 +41,7 @@ type SoundEffect =
             Bass.ChannelPlay(this.ChannelID, true).LogBassError()
 
     member this.Play() : unit = this.Play(1.0)
+
+    member this.Stop() : unit =
+        if this.ID <> 0 then
+            Bass.ChannelStop(this.ChannelID).LogBassError()

@@ -29,10 +29,13 @@ type BeatmapBrowserPage() =
 
     let thumbnails = BeatmapThumbnails()
 
-    let items =
-        FlowContainer.Vertical<BeatmapImportCard>(BeatmapImportCard.HEIGHT, Spacing = Style.PADDING * 3.0f)
+    // two cards per row, like the osu! website's beatmap listing
+    let items = GridFlowContainer<BeatmapImportCard>(BeatmapImportCard.HEIGHT, 2)
+    do items.Spacing <- (Style.PADDING * 3.0f, Style.PADDING * 3.0f)
 
     let scroll_container = ScrollContainer(items, Margin = Style.PADDING)
+
+    let mutable result_count = 0
 
     let search_text = Setting.simple ""
     let query_order = Setting.simple "submitted_date"
@@ -65,8 +68,14 @@ type BeatmapBrowserPage() =
                     for mapset in search_results do
                         if mapset.beatmaps |> Seq.exists(fun beatmap -> beatmap.cs >= 3 && beatmap.cs <= 10) then
                             items.Add(
-                                BeatmapImportCard(mapset, (fun () -> BeatmapDetailsPage(mapset).Show()), thumbnails.Get)
+                                BeatmapImportCard(
+                                    mapset,
+                                    (fun () -> BeatmapDetailsPage(mapset).Show()),
+                                    thumbnails.GetCard
+                                )
                             )
+
+                            result_count <- result_count + 1
 
                     if search_results.Length >= 50 then
                         when_at_bottom <- Some action_at_bottom
@@ -97,6 +106,7 @@ type BeatmapBrowserPage() =
     let begin_search (query: string) : unit =
         search query 0
         items.Clear()
+        result_count <- 0
 
     let statuses = statuses |> Setting.trigger(fun _ -> begin_search search_text.Value)
 
@@ -113,7 +123,7 @@ type BeatmapBrowserPage() =
                 Dummy(NodeType.Leaf),
                 scroll_container,
                 EmptyState(Icons.SEARCH, %"beatmap_browser.no_results")
-                    .Conditional(fun () -> not loading && items.Count = 0)
+                    .Conditional(fun () -> not loading && result_count = 0)
             )
 
     let sort_filter_buttons =

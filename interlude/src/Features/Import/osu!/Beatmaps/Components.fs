@@ -12,6 +12,96 @@ open Interlude.Content
 open Interlude.UI
 open Interlude.Features.Import
 
+/// Text that has to be fitted into a fixed space, since the engine has no text reflow
+module TextWrap =
+
+    let private wrap (scale: float32) (max_width: float32) (text: string) : string list =
+        let words = text.Split([| ' '; '\r'; '\t' |], StringSplitOptions.RemoveEmptyEntries)
+
+        if words.Length = 0 then
+            [ "" ]
+        else
+            let lines = ResizeArray<string>()
+            let mutable current = ""
+
+            for word in words do
+                let candidate = if current = "" then word else current + " " + word
+
+                if current = "" || Text.measure(Style.font, candidate) * scale <= max_width then
+                    current <- candidate
+                else
+                    lines.Add current
+                    current <- word
+
+            if current <> "" then lines.Add current
+
+            List.ofSeq lines
+
+    /// Shortens text with an ellipsis until it fits within max_width at the given scale
+    let truncate (scale: float32) (max_width: float32) (text: string) : string =
+        if Text.measure(Style.font, text) * scale <= max_width then
+            text
+        else
+            let fits (length: int) =
+                Text.measure(Style.font, text.Substring(0, length) + "...") * scale <= max_width
+
+            let mutable cut = text.Length - 1
+
+            while cut > 0 && not (fits cut) do
+                cut <- cut - 1
+
+            if cut = 0 then "" else text.Substring(0, cut) + "..."
+
+    /// Splits a line into plain text and url segments, so links can be coloured and clicked
+    let link_segments (text: string) : (string * bool) list =
+        let segments = ResizeArray<string * bool>()
+        let lower = text.ToLowerInvariant()
+        let mutable i = 0
+
+        while i < text.Length do
+            let http = lower.IndexOf("http://", i)
+            let https = lower.IndexOf("https://", i)
+
+            let url_at =
+                if http < 0 then https
+                elif https < 0 then http
+                else min http https
+
+            if url_at < 0 then
+                segments.Add((text.Substring i, false))
+                i <- text.Length
+            else
+                if url_at > i then
+                    segments.Add((text.Substring(i, url_at - i), false))
+
+                let mutable url_end = url_at
+
+                while url_end < text.Length && text.[url_end] <> ' ' && text.[url_end] <> '\t' do
+                    url_end <- url_end + 1
+
+                // punctuation at the end of a sentence isn't part of the link
+                let is_punctuation (c: char) = c = '.' || c = ',' || c = ')'
+                let mutable link_end = url_end
+
+                while link_end > url_at && is_punctuation text.[link_end - 1] do
+                    link_end <- link_end - 1
+
+                segments.Add((text.Substring(url_at, link_end - url_at), true))
+
+                if link_end < url_end then
+                    segments.Add((text.Substring(link_end, url_end - link_end), false))
+
+                i <- url_end
+
+        List.ofSeq segments
+
+    /// Splits text into lines that fit within max_width, at the given font scale, keeping the line
+    /// breaks the author wrote. The engine has no text reflow, so descriptions and comments are laid out manually.
+    let lines (scale: float32) (max_width: float32) (text: string) : string list =
+        text.Split('\n')
+        |> Array.collect(fun paragraph -> wrap scale max_width paragraph |> Array.ofList)
+        |> List.ofArray
+
 type BeatmapDownloadStatus =
     | NotDownloaded
     | Downloading
@@ -96,6 +186,7 @@ module private DifficultyColour =
 type BeatmapThumbnails() =
 
     let sprites = System.Collections.Generic.Dictionary<int, Sprite>()
+    let cards = System.Collections.Generic.Dictionary<int, Sprite>()
     let requested = System.Collections.Generic.HashSet<int>()
     let mutable disposed = false
 
@@ -125,16 +216,46 @@ type BeatmapThumbnails() =
 
             None
 
+    member this.GetCard(beatmapset_id: int) : Sprite option =
+        match cards.TryGetValue beatmapset_id with
+        | true, sprite -> Some sprite
+        | _ ->
+            if not disposed && requested.Add beatmapset_id then
+                async {
+                    let! bitmap = OsuImages.get_card beatmapset_id
+
+                    match bitmap with
+                    | Some bitmap ->
+                        GameThread.defer(fun () ->
+                            if disposed then
+                                bitmap.Dispose()
+                            else
+                                cards.[beatmapset_id] <-
+                                    Sprite.upload_one
+                                        false
+                                        LinearSampling
+                                        (SpriteUpload.OfImage(sprintf "OSU_CARD_ART_%i" beatmapset_id, bitmap))
+                        )
+                    | None -> ()
+                }
+                |> Async.Start
+
+            None
+
     member this.Dispose() : unit =
         disposed <- true
 
         for sprite in sprites.Values do
             Sprite.destroy sprite |> ignore
 
+        for sprite in cards.Values do
+            Sprite.destroy sprite |> ignore
+
         sprites.Clear()
+        cards.Clear()
 
 type private BeatmapImportCard
-    (data: MinoBeatmapSet, activate: unit -> unit, get_thumbnail: int -> Sprite option) =
+    (data: MinoBeatmapSet, activate: unit -> unit, get_art: int -> Sprite option) =
     inherit
         Container(
             NodeType.Button(fun () ->
@@ -170,17 +291,13 @@ type private BeatmapImportCard
         elif modes.Length > 3 then sprintf "%i-%iK" modes.[0] modes.[modes.Length - 1]
         else modes |> Array.map(sprintf "%iK") |> String.concat ", "
 
-    static member HEIGHT = 120.0f
+    let played_string = sprintf "%s %s" Icons.PLAY (data.play_count.ToString "N0")
+    let favourited_string = sprintf "%s %s" Icons.HEART (data.favourite_count.ToString "N0")
+
+    static member HEIGHT = 196.0f
 
     override this.Init(parent: Widget) : unit =
-        this.Add(
-            Frame(
-                Fill = (fun () -> if this.Focused then fill.O3 else fill.O2),
-                Border = fun () -> if this.Focused then Colors.white else border.O2
-            ),
-            MouseListener().Button(this)
-        )
-
+        this.Add(MouseListener().Button(this))
         base.Init(parent)
 
     override this.OnFocus(by_mouse: bool) : unit =
@@ -190,107 +307,122 @@ type private BeatmapImportCard
     override this.Draw() : unit =
         base.Draw()
 
-        let inner = this.Bounds.Shrink(Style.PADDING * 2.0f)
-        let thumb = inner.SliceL(inner.Height)
-        Render.rect thumb Colors.shadow_1.O3
+        let bounds = this.Bounds
+        let inner = bounds.Shrink(24.0f, 16.0f)
+        let text_width = inner.Width - 40.0f
 
-        match get_thumbnail data.id with
-        | Some sprite -> Render.sprite thumb Color.White sprite
-        | None ->
-            Text.fill_b(Style.font, Icons.MUSIC, thumb.Shrink(Style.PADDING * 4.0f), (Colors.grey_2, Colors.shadow_1), Alignment.CENTER)
+        // the cover art fills the card, dimmed with the ui's shadow colour so any art stays readable
+        Render.rect bounds Colors.shadow_2.O4
 
-        let text_area = inner.ShrinkL(inner.Height + Style.PADDING * 3.0f)
-        let stats_width = 150.0f
-        let body = text_area.ShrinkR(stats_width)
+        match get_art data.id with
+        | Some sprite -> Render.sprite bounds (Color.White.O4a (if this.Focused then 255 else 210)) sprite
+        | None -> ()
 
-        let line (y: float32) (height: float32) = Rect.FromSize(body.Left, y, body.Width, height)
+        Render.rect bounds (Colors.shadow_2.O4a (if this.Focused then 185 else 205))
+        Render.rect (bounds.SliceB(62.0f)) (Colors.shadow_2.O4a 240)
 
-        Text.fill_b(Style.font, data.title, line inner.Top 32.0f, Colors.text, Alignment.LEFT)
-
-        Text.fill_b(
-            Style.font,
-            sprintf "%s %s" %"beatmap_browser.card.by" data.artist,
-            line (inner.Top + 28.0f) 24.0f,
-            Colors.text_subheading,
-            Alignment.LEFT
-        )
-
-        Text.fill_b(
-            Style.font,
-            sprintf "%s %s   •   %s" %"beatmap_browser.card.mapped_by" data.creator keymodes_string,
-            line (inner.Top + 52.0f) 22.0f,
-            (Colors.grey_2, Colors.shadow_1),
-            Alignment.LEFT
-        )
-
-        let stats_y = inner.Top + 34.0f
+        Render.rect_edges
+            bounds.Left
+            bounds.Top
+            bounds.Right
+            bounds.Bottom
+            (if this.Focused then border.O4 else fill.O2)
 
         Text.draw_aligned(
             Style.font,
-            sprintf "%s %s" Icons.PLAY (data.play_count.ToString("N0")),
-            17.0f,
-            inner.Right,
-            stats_y,
-            Colors.grey_1,
-            Alignment.RIGHT
+            TextWrap.truncate 26.0f text_width data.title,
+            26.0f,
+            inner.Left,
+            inner.Top,
+            Colors.white,
+            Alignment.LEFT
         )
 
         Text.draw_aligned(
             Style.font,
-            sprintf "%s %s" Icons.HEART (data.favourite_count.ToString("N0")),
-            17.0f,
-            inner.Right,
-            stats_y + 24.0f,
+            TextWrap.truncate 19.0f text_width (sprintf "%s %s" %"beatmap_browser.card.by" data.artist),
+            19.0f,
+            inner.Left,
+            inner.Top + 36.0f,
             Colors.grey_1,
-            Alignment.RIGHT
+            Alignment.LEFT
         )
 
-        let pill = Rect.FromSize(inner.Right - 130.0f, inner.Top, 130.0f, 28.0f)
-        Render.rect pill border.O2
-        Text.fill_b(Style.font, status_text, pill.Shrink(6.0f, 3.0f), (border, Colors.shadow_2), Alignment.CENTER)
+        Text.draw_aligned(
+            Style.font,
+            TextWrap.truncate
+                16.0f
+                text_width
+                (sprintf "%s %s   •   %s" %"beatmap_browser.card.mapped_by" data.creator keymodes_string),
+            16.0f,
+            inner.Left,
+            inner.Top + 64.0f,
+            Colors.grey_2,
+            Alignment.LEFT
+        )
 
-        // one little bar per difficulty, coloured by its star rating
-        let mutable x = body.Left
+        Text.draw_aligned(Style.font, played_string, 16.0f, inner.Left, inner.Top + 92.0f, Colors.grey_1, Alignment.LEFT)
 
-        for bm in beatmaps |> Array.truncate 24 do
-            Render.rect
-                (Rect.FromSize(x, inner.Bottom - 13.0f, 7.0f, 13.0f))
-                (DifficultyColour.of_stars bm.difficulty_rating)
+        Text.draw_aligned(
+            Style.font,
+            favourited_string,
+            16.0f,
+            inner.Left + 16.0f + Text.measure(Style.font, played_string) * 16.0f,
+            inner.Top + 92.0f,
+            Colors.grey_1,
+            Alignment.LEFT
+        )
 
-            x <- x + 10.0f
+        // status + one little bar per difficulty, coloured by its star rating
+        let pill_width = Text.measure(Style.font, status_text) * 15.0f + 26.0f
+        let pill = Rect.FromSize(inner.Left, inner.Bottom - 28.0f, pill_width, 28.0f)
 
-        if this.Focused then
-            let row_height = 34.0f
+        Render.rect pill Colors.shadow_1.O3
+        Render.rect_edges pill.Left pill.Top pill.Right pill.Bottom border.O2
+        Text.draw_aligned(Style.font, status_text, 15.0f, pill.CenterX, pill.Top + 6.0f, border, Alignment.CENTER)
+
+        let mutable x = pill.Right + 14.0f
+
+        for bm in beatmaps |> Array.truncate 18 do
+            Render.rect (Rect.FromSize(x, pill.Top + 6.0f, 8.0f, 16.0f)) (DifficultyColour.of_stars bm.difficulty_rating)
+            x <- x + 11.0f
+
+        // the difficulties of the focused card are listed inside it, so nothing spills into the grid
+        if this.Focused && beatmaps.Length > 0 then
+            let row_height = 30.0f
+            let shown = beatmaps |> Array.truncate 5
+            let popover_height = row_height * float32 shown.Length + Style.PADDING * 2.0f
 
             let popover_bounds =
-                Rect.FromSize(
-                    this.Bounds.Right - 580.0f,
-                    this.Bounds.Bottom + Style.PADDING,
-                    580.0f,
-                    row_height * float32 beatmaps.Length + Style.PADDING * 2.0f
-                )
+                Rect.FromSize(bounds.Right - 390.0f, bounds.Top + 14.0f, 360.0f, popover_height)
 
-            Render.rect popover_bounds Colors.shadow_2.O3
+            Render.rect popover_bounds Colors.shadow_2.O4
+            Render.rect_edges popover_bounds.Left popover_bounds.Top popover_bounds.Right popover_bounds.Bottom Colors.white.O1
+
             let mutable y = popover_bounds.Top + Style.PADDING
 
-            for bm in beatmaps do
+            for bm in shown do
                 let row = Rect.FromSize(popover_bounds.Left, y, popover_bounds.Width, row_height)
 
-                Render.rect (Rect.FromSize(row.Left + 10.0f, row.Top + 9.0f, 6.0f, 16.0f)) (DifficultyColour.of_stars bm.difficulty_rating)
+                Render.rect (Rect.FromSize(row.Left + 10.0f, row.Top + 7.0f, 7.0f, 16.0f)) (DifficultyColour.of_stars bm.difficulty_rating)
 
-                Text.fill_b(
+                Text.draw_aligned(
                     Style.font,
-                    bm.version,
-                    row.Translate(22.0f, 0.0f).Shrink(10.0f, 3.0f),
-                    Colors.text,
+                    TextWrap.truncate 17.0f (row.Width - 120.0f) bm.version,
+                    17.0f,
+                    row.Left + 26.0f,
+                    row.Top + 3.0f,
+                    Colors.white,
                     Alignment.LEFT
                 )
 
-                Text.fill_b(
+                Text.draw_aligned(
                     Style.font,
                     sprintf "%s %.2f" Icons.STAR bm.difficulty_rating,
-                    row.Shrink(10.0f, 3.0f),
-                    Colors.text,
+                    17.0f,
+                    row.Right - 12.0f,
+                    row.Top + 3.0f,
+                    Colors.grey_1,
                     Alignment.RIGHT
                 )
 

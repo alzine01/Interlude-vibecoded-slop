@@ -440,6 +440,40 @@ module OsuImages =
                 return None
         }
 
+    let private wide_folder = Path.Combine(folder, "wide")
+
+    let card_cover_url (beatmapset_id: int) : string =
+        sprintf "https://assets.ppy.sh/beatmaps/%i/covers/card@2x.jpg" beatmapset_id
+
+    /// The wide cover art that fills a search result card, kept uncropped
+    let get_card (beatmapset_id: int) : Async<Bitmap option> =
+        async {
+            Directory.CreateDirectory wide_folder |> ignore
+            let path = Path.Combine(wide_folder, sprintf "%i.jpg" beatmapset_id)
+
+            try
+                if File.Exists path then
+                    let stream = File.Open(path, FileMode.Open)
+                    return! Bitmap.from_stream_async true stream
+                else
+                    match! WebServices.download_image.RequestAsync(card_cover_url beatmapset_id) with
+                    | Some image ->
+                        let clone = image.Clone()
+                        ImageServices.save_image_jpg.Request((image, path), image.Dispose)
+                        return Some clone
+                    | None ->
+                        // older beatmapsets don't always have a 2x card
+                        match! WebServices.download_image.RequestAsync(card_url beatmapset_id) with
+                        | Some image ->
+                            let clone = image.Clone()
+                            ImageServices.save_image_jpg.Request((image, path), image.Dispose)
+                            return Some clone
+                        | None -> return None
+            with err ->
+                Logging.Debug "Could not load card art for beatmapset %i: %O" beatmapset_id err
+                return None
+        }
+
 module OsuApi =
 
     let private http =
@@ -724,6 +758,29 @@ module OsuApi =
                     return Some text
             with err ->
                 Logging.Warn "osu! file request for %i failed: %O" beatmap_id err
+                return None
+        }
+
+    /// A short mp3 preview of the beatmapset's song, so it can be listened to before downloading
+    let fetch_preview (beatmapset_id: int) : Async<Stream option> =
+        async {
+            try
+                let! response =
+                    http.GetAsync(sprintf "https://b.ppy.sh/preview/%i.mp3" beatmapset_id)
+                    |> Async.AwaitTask
+
+                if not response.IsSuccessStatusCode then
+                    Logging.Warn "osu! preview request for %i returned %O" beatmapset_id response.StatusCode
+                    return None
+                else
+                    let! stream = response.Content.ReadAsStreamAsync() |> Async.AwaitTask
+                    let data = new MemoryStream()
+                    do! stream.CopyToAsync data |> Async.AwaitTask
+                    stream.Dispose()
+                    data.Position <- 0L
+                    return Some(data :> Stream)
+            with err ->
+                Logging.Warn "osu! preview request for %i failed: %O" beatmapset_id err
                 return None
         }
 

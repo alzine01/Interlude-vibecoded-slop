@@ -3,6 +3,7 @@ namespace Interlude.Features.Import.Osu
 open System
 open System.IO
 open Percyqaz.Common
+open Percyqaz.Flux.Audio
 open Percyqaz.Flux.Graphics
 open Percyqaz.Flux.Input
 open Percyqaz.Flux.Windowing
@@ -12,95 +13,6 @@ open Prelude
 open Prelude.Data
 open Interlude.UI
 open Interlude.Features.Import
-
-module private TextWrap =
-
-    let private wrap (scale: float32) (max_width: float32) (text: string) : string list =
-        let words = text.Split([| ' '; '\r'; '\t' |], StringSplitOptions.RemoveEmptyEntries)
-
-        if words.Length = 0 then
-            [ "" ]
-        else
-            let lines = ResizeArray<string>()
-            let mutable current = ""
-
-            for word in words do
-                let candidate = if current = "" then word else current + " " + word
-
-                if current = "" || Text.measure(Style.font, candidate) * scale <= max_width then
-                    current <- candidate
-                else
-                    lines.Add current
-                    current <- word
-
-            if current <> "" then lines.Add current
-
-            List.ofSeq lines
-
-    /// Shortens text with an ellipsis until it fits within max_width at the given scale
-    let truncate (scale: float32) (max_width: float32) (text: string) : string =
-        if Text.measure(Style.font, text) * scale <= max_width then
-            text
-        else
-            let fits (length: int) =
-                Text.measure(Style.font, text.Substring(0, length) + "...") * scale <= max_width
-
-            let mutable cut = text.Length - 1
-
-            while cut > 0 && not (fits cut) do
-                cut <- cut - 1
-
-            if cut = 0 then "" else text.Substring(0, cut) + "..."
-
-    /// Splits a line into plain text and url segments, so links can be coloured and clicked
-    let link_segments (text: string) : (string * bool) list =
-        let segments = ResizeArray<string * bool>()
-        let lower = text.ToLowerInvariant()
-        let mutable i = 0
-
-        while i < text.Length do
-            let http = lower.IndexOf("http://", i)
-            let https = lower.IndexOf("https://", i)
-
-            let url_at =
-                if http < 0 then https
-                elif https < 0 then http
-                else min http https
-
-            if url_at < 0 then
-                segments.Add((text.Substring i, false))
-                i <- text.Length
-            else
-                if url_at > i then
-                    segments.Add((text.Substring(i, url_at - i), false))
-
-                let mutable url_end = url_at
-
-                while url_end < text.Length && text.[url_end] <> ' ' && text.[url_end] <> '\t' do
-                    url_end <- url_end + 1
-
-                // punctuation at the end of a sentence isn't part of the link
-                let is_punctuation (c: char) = c = '.' || c = ',' || c = ')'
-                let mutable link_end = url_end
-
-                while link_end > url_at && is_punctuation text.[link_end - 1] do
-                    link_end <- link_end - 1
-
-                segments.Add((text.Substring(url_at, link_end - url_at), true))
-
-                if link_end < url_end then
-                    segments.Add((text.Substring(link_end, url_end - link_end), false))
-
-                i <- url_end
-
-        List.ofSeq segments
-
-    /// Splits text into lines that fit within max_width, at the given font scale, keeping the line
-    /// breaks the author wrote. The engine has no text reflow, so descriptions and comments are laid out manually.
-    let lines (scale: float32) (max_width: float32) (text: string) : string list =
-        text.Split('\n')
-        |> Array.collect(fun paragraph -> wrap scale max_width paragraph |> Array.ofList)
-        |> List.ofArray
 
 /// Interlude's own star rating + MinaCalc MSD for a difficulty, without installing it
 type private PreviewRating =
@@ -261,6 +173,11 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
     let mutable description_links: (Rect * string) list = []
     let description_images = System.Collections.Generic.Dictionary<string, Sprite>()
     let description_requested = System.Collections.Generic.HashSet<string>()
+
+    // the 30 second mp3 preview of the song, so a beatmap can be listened to before downloading it
+    let mutable preview_sound: SoundEffect option = None
+    let mutable preview_loading = false
+    let mutable preview_playing = false
     let mutable difficulties_scroll = 0
     let mutable difficulties_max_scroll = 0
     let mutable difficulties_region = Rect.FromSize(0.0f, 0.0f, 0.0f, 0.0f)
@@ -286,6 +203,14 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         if modes.Length = 0 then ""
         elif modes.Length > 3 then sprintf "%i-%iK" modes.[0] modes.[modes.Length - 1]
         else modes |> Seq.map(sprintf "%iK") |> String.concat ", "
+
+    let preview_label () =
+        if preview_loading then
+            sprintf "%s %s" Icons.REFRESH_CW %"beatmap_browser.details.preview_loading"
+        elif preview_playing then
+            sprintf "%s %s" Icons.SQUARE %"beatmap_browser.details.preview_stop"
+        else
+            sprintf "%s %s" Icons.PLAY %"beatmap_browser.details.preview"
 
     let download_label () =
         match download_status with
@@ -326,6 +251,42 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         }
         |> Async.Start
 
+    /// Plays the short preview of the song, or stops it when it's already playing
+    member private this.Preview() : unit =
+        match preview_sound with
+        | Some sound when preview_playing ->
+            sound.Stop()
+            preview_playing <- false
+        | Some sound ->
+            sound.Play(0.7)
+            preview_playing <- true
+        | None ->
+            if not preview_loading then
+                preview_loading <- true
+
+                async {
+                    let! stream = OsuApi.fetch_preview data.id
+
+                    GameThread.defer(fun () ->
+                        preview_loading <- false
+
+                        match stream with
+                        | Some stream ->
+                            if unloaded then
+                                stream.Dispose()
+                            else
+                                try
+                                    let sound = SoundEffect.FromStream(sprintf "OSU_PREVIEW_%i" data.id, stream)
+                                    sound.Play(0.7)
+                                    preview_sound <- Some sound
+                                    preview_playing <- true
+                                with err ->
+                                    Logging.Warn "Could not play the osu! preview: %O" err
+                        | None -> ()
+                    )
+                }
+                |> Async.Start
+
     /// The cover and any images in the description are full size textures, released when the page closes
     member this.Unload() : unit =
         unloaded <- true
@@ -340,6 +301,15 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             Sprite.destroy image |> ignore
 
         description_images.Clear()
+
+        match preview_sound with
+        | Some sound ->
+            sound.Stop()
+            sound.Free()
+            preview_sound <- None
+        | None -> ()
+
+        preview_playing <- false
 
     /// Downloads an image from a description once, and uploads it when it arrives
     member private this.RequestImage(url: string) : unit =
@@ -446,6 +416,8 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                 (fun () -> Colors.pink.O3)
             )
                 .Position(Position.SliceB(60.0f).SliceL(310.0f, 300.0f)),
+            AngledButton(preview_label, (fun () -> this.Preview()), (fun () -> Colors.yellow_accent.O3))
+                .Position(Position.SliceB(60.0f).SliceL(620.0f, 260.0f)),
             AngledButton(
                 %"beatmap_browser.details.setup_api",
                 (fun () -> OsuApiSetupPage().Show()),
@@ -625,6 +597,15 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                     ))
                     Colors.grey_2.O3
 
+        /// The engine has no scissor rectangle, so a pane's contents are masked with the stencil buffer
+        let clipped (region: Rect) (draw: unit -> unit) : unit =
+            if region.Width > 0.0f && region.Height > 0.0f then
+                Render.stencil_create false
+                Render.rect region Color.Transparent
+                Render.stencil_begin_draw()
+                draw ()
+                Render.stencil_finish()
+
         let row_height = 30.0f
         let line_height = 24.0f
 
@@ -748,9 +729,11 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
         let mutable row_top = difficulties_area.Top
 
-        for bm in beatmaps |> Array.skip difficulties_scroll |> Array.truncate visible_rows do
-            draw_difficulty bm row_top
-            row_top <- row_top + row_height
+        clipped difficulties_area (fun () ->
+            for bm in beatmaps |> Array.skip difficulties_scroll |> Array.truncate visible_rows do
+                draw_difficulty bm row_top
+                row_top <- row_top + row_height
+        )
 
         scrollbar difficulties_area difficulties_scroll beatmaps.Length visible_rows
 
@@ -771,38 +754,41 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
             let mutable item_top = description_area.Top - description_scroll
 
-            for (text, is_image, height) in description_layout do
-                // the engine cannot clip, so only what is inside the pane gets drawn
-                if item_top + height > description_area.Top && item_top < description_area.Bottom then
-                    if is_image then
-                        let rect = Rect.FromSize(description_area.Left, item_top, wrap_width, height)
+            clipped description_area (fun () ->
+                for (text, is_image, height) in description_layout do
+                    // only what can be seen is drawn, the stencil mask handles the partial rows
+                    if item_top + height > description_area.Top && item_top < description_area.Bottom then
+                        if is_image then
+                            let rect = Rect.FromSize(description_area.Left, item_top, wrap_width, height)
 
-                        match description_images.TryGetValue text with
-                        | true, sprite -> Render.sprite rect Color.White sprite
-                        | _ -> Render.rect rect Colors.shadow_1.O3
-                    else
-                        let mutable x = description_area.Left
+                            match description_images.TryGetValue text with
+                            | true, sprite -> Render.sprite rect Color.White sprite
+                            | _ -> Render.rect rect Colors.shadow_1.O3
+                        else
+                            let mutable x = description_area.Left
 
-                        for (segment, is_link) in TextWrap.link_segments text do
-                            let width = Text.measure(Style.font, segment) * 17.0f
+                            for (segment, is_link) in TextWrap.link_segments text do
+                                let width = Text.measure(Style.font, segment) * 17.0f
 
-                            if width > 0.0f then
-                                Text.draw_aligned(
-                                    Style.font,
-                                    segment,
-                                    17.0f,
-                                    x,
-                                    item_top,
-                                    (if is_link then Colors.cyan_accent else Colors.white),
-                                    Alignment.LEFT
-                                )
+                                if width > 0.0f then
+                                    Text.draw_aligned(
+                                        Style.font,
+                                        segment,
+                                        17.0f,
+                                        x,
+                                        item_top,
+                                        (if is_link then Colors.cyan_accent else Colors.white),
+                                        Alignment.LEFT
+                                    )
 
-                                if is_link then
-                                    description_links <- (Rect.FromSize(x, item_top - 2.0f, width, 22.0f), segment) :: description_links
+                                    if is_link then
+                                        description_links <-
+                                            (Rect.FromSize(x, item_top - 2.0f, width, 22.0f), segment) :: description_links
 
-                            x <- x + width
+                                x <- x + width
 
-                item_top <- item_top + height
+                    item_top <- item_top + height
+            )
 
             // images mean the pane has to be scrolled in pixels, not lines
             if description_max_scroll > 0.0f then
