@@ -16,7 +16,7 @@ open Interlude.Features.Import
 /// Text that has to be fitted into a fixed space, since the engine has no text reflow
 module TextWrap =
 
-    let wrap (scale: float32) (max_width: float32) (text: string) : string list =
+    let private wrap (scale: float32) (max_width: float32) (text: string) : string list =
         let words = text.Split([| ' '; '\r'; '\t' |], StringSplitOptions.RemoveEmptyEntries)
 
         if words.Length = 0 then
@@ -104,7 +104,7 @@ module TextWrap =
         |> List.ofArray
 
 /// Drawing helpers for the search result cards
-module private CardChrome =
+module CardChrome =
 
     /// Draws a rect's four edges - `Render.rect_edges` fills the whole rect, so each side is drawn separately
     let outline (r: Rect) (thickness: float32) (color: Color) : unit =
@@ -184,7 +184,7 @@ module BeatmapDownload =
         task_tracking
 
 /// Star rating -> colour, cool for easy charts and hot for hard ones
-module private DifficultyColour =
+module DifficultyColour =
 
     let private colours =
         [|
@@ -392,6 +392,16 @@ type private BeatmapImportCard
 
         Text.draw_aligned(
             Style.font,
+            sprintf "%s %i" Icons.LAYERS beatmaps.Length,
+            16.0f,
+            inner.Right - 100.0f,
+            inner.Top + 92.0f,
+            Colors.grey_2,
+            Alignment.RIGHT
+        )
+
+        Text.draw_aligned(
+            Style.font,
             favourited_string,
             16.0f,
             inner.Left + 16.0f + Text.measure(Style.font, played_string) * 16.0f,
@@ -414,48 +424,6 @@ type private BeatmapImportCard
         for bm in beatmaps |> Array.truncate 18 do
             Render.rect (Rect.FromSize(x, pill.Top + 6.0f, 8.0f, 16.0f)) (DifficultyColour.of_stars bm.difficulty_rating)
             x <- x + 11.0f
-
-        // the difficulties of the focused card are listed inside it, so nothing spills into the grid
-        if this.Focused && beatmaps.Length > 1 then
-            let row_height = 30.0f
-            let shown = beatmaps |> Array.truncate 5
-            let popover_height = row_height * float32 shown.Length + Style.PADDING * 2.0f
-
-            let popover_bounds =
-                Rect.FromSize(bounds.Right - 330.0f, bounds.Top + 12.0f, 300.0f, popover_height)
-
-            Render.rect popover_bounds (!*(Palette.DARK))
-            Render.rect popover_bounds (fill.O1)
-            CardChrome.outline popover_bounds 1.0f (!*(Palette.MAIN.O2))
-
-            let mutable y = popover_bounds.Top + Style.PADDING
-
-            for bm in shown do
-                let row = Rect.FromSize(popover_bounds.Left, y, popover_bounds.Width, row_height)
-
-                Render.rect (Rect.FromSize(row.Left + 10.0f, row.Top + 7.0f, 7.0f, 16.0f)) (DifficultyColour.of_stars bm.difficulty_rating)
-
-                Text.draw_aligned(
-                    Style.font,
-                    TextWrap.truncate 17.0f (row.Width - 120.0f) bm.version,
-                    17.0f,
-                    row.Left + 26.0f,
-                    row.Top + 3.0f,
-                    Colors.white,
-                    Alignment.LEFT
-                )
-
-                Text.draw_aligned(
-                    Style.font,
-                    sprintf "%s %.2f" Icons.STAR bm.difficulty_rating,
-                    17.0f,
-                    row.Right - 12.0f,
-                    row.Top + 3.0f,
-                    Colors.grey_1,
-                    Alignment.RIGHT
-                )
-
-                y <- y + row_height
 
 type SortingDropdown =
 
@@ -508,3 +476,206 @@ type SortingDropdown =
 
                 dropdown_wrapper
             )
+
+/// Download state per beatmapset, kept outside the pages so it isn't forgotten when you navigate away
+module BeatmapDownloadTracker =
+
+    let private statuses = System.Collections.Concurrent.ConcurrentDictionary<int, BeatmapDownloadStatus>()
+    let private progress_values = System.Collections.Concurrent.ConcurrentDictionary<int, float32>()
+
+    let status (set_id: int) : BeatmapDownloadStatus =
+        match statuses.TryGetValue set_id with
+        | true, s -> s
+        | _ -> NotDownloaded
+
+    let progress (set_id: int) : float32 =
+        match progress_values.TryGetValue set_id with
+        | true, p -> p
+        | _ -> 0.0f
+
+    let start (data: MinoBeatmapSet) : TrackedTask =
+        BeatmapDownload.start
+            data
+            (fun status -> statuses.[data.id] <- status)
+            (fun progress -> progress_values.[data.id] <- progress)
+
+/// The download button on a pack page - the same behaviour as the button on the osu! details page
+type BeatmapPackDownloadButton(data: MinoBeatmapSet) as this =
+    inherit StaticWidget(NodeType.Button(fun () -> this.Activate()))
+
+    let mutable tracked_task: TrackedTask option = None
+
+    member private this.Activate() : unit =
+        Style.click.Play()
+
+        match BeatmapDownloadTracker.status data.id with
+        | Downloading ->
+            match tracked_task with
+            | Some task -> task.Cancel()
+            | None -> ()
+        | Installed -> ()
+        | _ -> tracked_task <- Some(BeatmapDownloadTracker.start data)
+
+    member private this.Label : string =
+        match BeatmapDownloadTracker.status data.id with
+        | NotDownloaded -> Icons.DOWNLOAD
+        | Downloading -> sprintf "%i%%" (int (BeatmapDownloadTracker.progress data.id * 100.0f))
+        | Installed -> Icons.CHECK
+        | DownloadFailed -> Icons.X
+
+    member private this.LabelColor : Color =
+        match BeatmapDownloadTracker.status data.id with
+        | NotDownloaded -> Colors.white
+        | Downloading -> Colors.cyan_accent
+        | Installed -> Colors.green_accent
+        | DownloadFailed -> Colors.red_accent
+
+    override this.Draw() : unit =
+        let bounds = this.Bounds
+
+        Render.rect bounds (Colors.shadow_2.O3a(if this.Focused then 230 else 190))
+
+        CardChrome.outline
+            bounds
+            1.5f
+            (if this.Focused then !*(Palette.ACCENT) else Colors.grey_2.O2)
+
+        Text.draw_aligned(
+            Style.font,
+            this.Label,
+            15.0f,
+            bounds.CenterX,
+            bounds.CenterY - 11.0f,
+            this.LabelColor,
+            Alignment.CENTER
+        )
+
+    override this.OnFocus(by_mouse: bool) : unit =
+        base.OnFocus(by_mouse)
+        Style.hover.Play()
+
+/// One difficulty of a beatmapset, laid out like EtternaOnline's song rows
+type BeatmapDifficultyRow
+    (data: MinoBeatmapSet, beatmap: MinoBeatmap, activate: unit -> unit, get_art: int -> Sprite option)
+    as this =
+    inherit
+        Container(
+            NodeType.Button(fun () ->
+                Style.click.Play()
+                activate()
+            )
+        )
+
+    let keymode = int beatmap.cs
+    let stars = beatmap.difficulty_rating
+    let badge_text = sprintf "%iK: %.2f" keymode stars
+
+    static member HEIGHT = 96.0f
+
+    override this.Init(parent: Widget) : unit =
+        this.Add(MouseListener().Button(this))
+        base.Init(parent)
+
+    override this.OnFocus(by_mouse: bool) : unit =
+        base.OnFocus(by_mouse)
+        Style.hover.Play()
+
+    override this.Draw() : unit =
+        base.Draw()
+
+        let bounds = this.Bounds
+        let art_width = bounds.Height * 1.7f
+        let art_bounds = Rect.FromSize(bounds.Left, bounds.Top, art_width, bounds.Height)
+
+        let inner =
+            Rect.FromSize(art_bounds.Right + 16.0f, bounds.Top, bounds.Width - art_width - 32.0f, bounds.Height)
+
+        Render.rect bounds (!*(if this.Focused then Palette.MAIN.O3 else Palette.MAIN.O2))
+
+        match get_art data.id with
+        | Some sprite -> Render.sprite art_bounds Color.White sprite
+        | None -> Render.rect art_bounds Colors.shadow_2.O3
+
+        CardChrome.outline
+            bounds
+            2.0f
+            (if this.Focused then !*(Palette.ACCENT) else !*(Palette.MAIN.O1))
+
+        let badge_width = Text.measure(Style.font, badge_text) * 15.0f + 24.0f
+
+        let badge =
+            Rect.FromSize(bounds.Right - badge_width - 18.0f, bounds.Top + 16.0f, badge_width, 26.0f)
+
+        let badge_colour = DifficultyColour.of_stars stars
+
+        Render.rect badge Colors.shadow_2.O3
+        CardChrome.outline badge 1.0f (badge_colour.O3)
+        Text.draw_aligned(Style.font, badge_text, 15.0f, badge.CenterX, badge.Top + 5.0f, badge_colour, Alignment.CENTER)
+
+        let text_width = inner.Width - badge_width - 40.0f
+
+        Text.draw_aligned(
+            Style.font,
+            TextWrap.truncate 19.0f text_width beatmap.version,
+            19.0f,
+            inner.Left,
+            inner.Top + 12.0f,
+            Colors.white,
+            Alignment.LEFT
+        )
+
+        Text.draw_aligned(
+            Style.font,
+            TextWrap.truncate 15.0f text_width (sprintf "%s %s" %"beatmap_browser.card.by" data.artist),
+            15.0f,
+            inner.Left,
+            inner.Top + 38.0f,
+            Colors.grey_1,
+            Alignment.LEFT
+        )
+
+        Text.draw_aligned(
+            Style.font,
+            TextWrap.truncate 14.0f text_width (sprintf "%s %s" %"beatmap_browser.card.mapped_by" data.creator),
+            14.0f,
+            inner.Left,
+            inner.Top + 58.0f,
+            Colors.grey_2,
+            Alignment.LEFT
+        )
+
+        // install state, shown where EtternaOnline has its install button
+        let status_text =
+            match BeatmapDownloadTracker.status data.id with
+            | NotDownloaded -> %"beatmap_browser.row.install"
+            | Downloading -> sprintf "%i%%" (int (BeatmapDownloadTracker.progress data.id * 100.0f))
+            | Installed -> Icons.CHECK
+            | DownloadFailed -> Icons.X
+
+        let status_width = max 40.0f (Text.measure(Style.font, status_text) * 14.0f + 20.0f)
+
+        let status =
+            Rect.FromSize(bounds.Right - badge_width - status_width - 28.0f, bounds.Top + 16.0f, status_width, 26.0f)
+
+        Render.rect status Colors.shadow_2.O2
+        CardChrome.outline status 1.0f Colors.grey_2.O2
+
+        Text.draw_aligned(
+            Style.font,
+            status_text,
+            14.0f,
+            status.CenterX,
+            status.Top + 5.0f,
+            Colors.grey_1,
+            Alignment.CENTER
+        )
+
+        Text.draw_aligned(
+            Style.font,
+            sprintf "%s %s" Icons.PLAY (data.play_count.ToString "N0"),
+            13.0f,
+            inner.Left,
+            inner.Bottom - 22.0f,
+            Colors.grey_2,
+            Alignment.LEFT
+        )

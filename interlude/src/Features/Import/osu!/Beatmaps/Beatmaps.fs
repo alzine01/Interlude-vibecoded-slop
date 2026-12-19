@@ -120,7 +120,7 @@ type BeatmapBrowserPage() =
                             items.Add(
                                 BeatmapImportCard(
                                     mapset,
-                                    (fun () -> BeatmapDetailsPage(mapset).Show()),
+                                    (fun () -> BeatmapPackSongsPage(mapset).Show()),
                                     thumbnails.GetCard
                                 )
                             )

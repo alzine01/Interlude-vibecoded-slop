@@ -226,7 +226,7 @@ type PackDownloadButton(pack: EtternaOnlinePack) as this =
         Style.hover.Play()
 
 /// A pack in the browser, in the same style as the osu! import cards
-type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit -> unit) as this =
+type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit -> unit) =
     inherit
         Container(
             NodeType.Button(fun () ->
@@ -362,9 +362,7 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
     member this.Pack = pack
 
 /// A song inside a pack, laid out like EtternaOnline's own pack listings
-type EtternaSongCard
-    (pack: EtternaOnlinePack, song: EtternaOnlineSong, art: EtternaArt, activate: unit -> unit)
-    as this =
+type EtternaSongCard(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: EtternaArt, activate: unit -> unit) =
     inherit
         Container(
             NodeType.Button(fun () ->
