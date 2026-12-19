@@ -143,8 +143,6 @@ type private BeatmapImportCard
             )
         )
 
-    static member HEIGHT = 120.0f
-
     let fill, border, status_text =
         match data.status with
         | "ranked"
@@ -171,6 +169,8 @@ type private BeatmapImportCard
         if modes.Length = 0 then ""
         elif modes.Length > 3 then sprintf "%i-%iK" modes.[0] modes.[modes.Length - 1]
         else modes |> Array.map(sprintf "%iK") |> String.concat ", "
+
+    static member HEIGHT = 120.0f
 
     override this.Init(parent: Widget) : unit =
         this.Add(
@@ -219,7 +219,7 @@ type private BeatmapImportCard
             Style.font,
             sprintf "%s %s   •   %s" %"beatmap_browser.card.mapped_by" data.creator keymodes_string,
             line (inner.Top + 52.0f) 22.0f,
-            Colors.grey_2,
+            (Colors.grey_2, Colors.shadow_1),
             Alignment.LEFT
         )
 
