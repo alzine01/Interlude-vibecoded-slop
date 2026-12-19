@@ -108,7 +108,7 @@ module OsuImages =
             image
         else
             let top = (image.Height - band_height) / 2
-            let cropped = Bitmap(image.Width, band_height)
+            let cropped = new Bitmap(image.Width, band_height)
 
             for y in 0 .. band_height - 1 do
                 for x in 0 .. image.Width - 1 do

@@ -84,7 +84,7 @@ module private Preview =
 
                     let bpm =
                         match TimeArray.first chart.Chart.BPM with
-                        | Some first -> float first.Data
+                        | Some first -> float (MS_PER_MINUTE / first.Data.MsPerBeat)
                         | None -> 0.0
 
                     Some
@@ -92,7 +92,7 @@ module private Preview =
                             InterludeRating = rating.Overall
                             Msd = msd
                             Bpm = bpm
-                            Tags = chart.Header.Tags
+                            Tags = chart.Header.Tags |> String.concat " "
                             Source = defaultArg chart.Header.Source ""
                         }
         with err ->
