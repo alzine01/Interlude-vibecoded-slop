@@ -5,6 +5,7 @@ open System.Diagnostics
 open System.IO
 open System.Text
 open System.Text.Json
+open Percyqaz.Common
 open Prelude
 open Prelude.Charts
 
@@ -26,14 +27,81 @@ module MinaCalcRating =
         try File.AppendAllText(Path.Combine(Path.GetTempPath(), "Interlude-MinaCalc.log"), message + Environment.NewLine)
         with _ -> ()
 
-    let private locate_bridge () =
-        let configured = Environment.GetEnvironmentVariable("INTERLUDE_MINACALC_BRIDGE")
-        let candidates =
-            [| configured
-               Path.Combine(AppContext.BaseDirectory, "MinaCalc", "interlude-minacalc-bridge.exe")
-               Path.Combine(AppContext.BaseDirectory, "MinaCalc", "interlude-minacalc-bridge") |]
-            |> Array.choose Option.ofObj
-        candidates |> Array.tryFind File.Exists
+    let private BRIDGE_NAME =
+        if OperatingSystem.IsWindows() then
+            "interlude-minacalc-bridge.exe"
+        else
+            "interlude-minacalc-bridge"
+
+    /// Walks up the folder tree looking for a Rust build of the bridge, so that a dev build of the
+    /// game (interlude/src/bin/Debug/...) picks up tools/minacalc-bridge/target/... without copying anything
+    let private from_source_tree (start: string) : string seq =
+        seq {
+            let mutable dir = DirectoryInfo start
+
+            for _ in 1..8 do
+                match dir.Parent with
+                | null -> ()
+                | parent ->
+                    dir <- parent
+
+                    for configuration in [ "release"; "debug" ] do
+                        yield
+                            Path.Combine(
+                                parent.FullName,
+                                "tools",
+                                "minacalc-bridge",
+                                "target",
+                                configuration,
+                                BRIDGE_NAME
+                            )
+
+                    // a MinaCalc folder at the root of the source tree, e.g. extracted from a release ZIP
+                    yield Path.Combine(parent.FullName, "MinaCalc", BRIDGE_NAME)
+        }
+
+    /// Every location the bridge executable may live, in priority order
+    let private candidate_paths () : string array =
+        seq {
+            match Environment.GetEnvironmentVariable("INTERLUDE_MINACALC_BRIDGE") with
+            | null
+            | "" -> ()
+            | configured -> yield configured
+
+            // Next to the game executable - this is how release packages ship it
+            yield Path.Combine(AppContext.BaseDirectory, "MinaCalc", "interlude-minacalc-bridge.exe")
+            yield Path.Combine(AppContext.BaseDirectory, "MinaCalc", "interlude-minacalc-bridge")
+            yield Path.Combine(AppContext.BaseDirectory, BRIDGE_NAME)
+
+            // A rust build inside the source tree - this is how debug builds find it
+            yield! from_source_tree AppContext.BaseDirectory
+            yield! from_source_tree Environment.CurrentDirectory
+        }
+        |> Seq.distinct
+        |> Seq.toArray
+
+    let mutable private missing_bridge_reported = false
+
+    let private locate_bridge () : string option =
+        match candidate_paths () |> Array.tryFind File.Exists with
+        | Some path -> Some path
+        | None ->
+            if not missing_bridge_reported then
+                missing_bridge_reported <- true
+
+                let message =
+                    String.Join(
+                        "\n  ",
+                        Array.append [| "MinaCalc bridge executable not found - MSD/SSR will be unavailable." |] (candidate_paths ())
+                    )
+
+                Logging.Warn
+                    "%s\nBuild it with: cargo build --release --manifest-path tools/minacalc-bridge/Cargo.toml\nOr copy the MinaCalc folder from a release ZIP next to the game, or set INTERLUDE_MINACALC_BRIDGE"
+                    message
+
+                diagnostic message
+
+            None
 
     let private scores_from_json (output: string) =
         use doc = JsonDocument.Parse(output)
@@ -116,8 +184,8 @@ module MinaCalcRating =
             with ex ->
                 diagnostic (sprintf "exception: %s" (ex.ToString()))
                 None
-        | keys, None ->
-            diagnostic (sprintf "bridge not found; keys=%i env=%s base=%s" keys (Environment.GetEnvironmentVariable("INTERLUDE_MINACALC_BRIDGE")) AppContext.BaseDirectory)
+        | _, None ->
+            // locate_bridge has already explained why, once
             None
         | keys, _ ->
             diagnostic (sprintf "unsupported key count=%i" keys)

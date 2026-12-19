@@ -144,6 +144,19 @@ Information, future updates and support available at:
                 Directory.CreateDirectory msd_dst_dir |> ignore
                 File.Copy(fallback, Path.Combine(msd_dst_dir, "msd.exe"), true)
 
+        // MinaCalc bridge, picked up from the publish output when it has been built
+        // (cargo build --release --manifest-path tools/minacalc-bridge/Cargo.toml)
+        let bridge_src_dir = Path.Combine(build_dir, "publish", "MinaCalc")
+        let bridge_dst_dir = Path.Combine(clean_dir, "MinaCalc")
+
+        if Directory.Exists bridge_src_dir then
+            Directory.CreateDirectory bridge_dst_dir |> ignore
+
+            for bridge_file in Directory.GetFiles bridge_src_dir do
+                File.Copy(bridge_file, Path.Combine(bridge_dst_dir, Path.GetFileName bridge_file), true)
+
+            printfn "Included MinaCalc bridge from %s" bridge_src_dir
+
         File.Copy(
             Path.Combine(build_dir, "publish", info.GLFWLibraryFile),
             Path.Combine(clean_dir, info.GLFWLibraryFile)

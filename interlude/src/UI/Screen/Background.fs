@@ -10,6 +10,13 @@ open Interlude.Content
 
 module Background =
 
+    /// In dark mode the background image is tinted down by this much, so that the dark panels
+    /// on top of it stay readable even when the current song has a very bright jacket
+    let private DARK_MODE_TINT = 0.8f
+
+    /// In dark mode the background is always at least this dim (0-255)
+    let private DARK_MODE_MIN_DIM = 130
+
     let private parallaxX = Animation.Fade(0.0f)
     let private parallaxY = Animation.Fade(0.0f)
     let private parallaxZ = Animation.Fade(40.0f)
@@ -145,7 +152,17 @@ module Background =
 
         List.iter
             (fun (bg: Sprite, fade: Animation.Fade, _) ->
-                let color = color.O4a(fade.Alpha)
+                let base_color =
+                    if Palette.dark_mode then
+                        Color.FromArgb(
+                            int(float32 color.R * DARK_MODE_TINT),
+                            int(float32 color.G * DARK_MODE_TINT),
+                            int(float32 color.B * DARK_MODE_TINT)
+                        )
+                    else
+                        color
+
+                let color = base_color.O4a(fade.Alpha)
                 let pwidth = Render.width() + parallaxZ.Value * depth
                 let pheight = Render.height() + parallaxZ.Value * depth
                 let x = -parallaxX.Value * parallaxZ.Value * depth
@@ -171,10 +188,6 @@ module Background =
             background
 
     let draw (bounds: Rect, color: Color, depth: float32) : unit = drawq(bounds.AsQuad, color, depth)
-
-    /// In dark mode the background is always at least this dim so that the dark panels on top of it
-    /// stay readable, even when the current song has a very bright jacket
-    let private DARK_MODE_MIN_DIM = 100
 
     let draw_with_dim (bounds: Rect, color: Color, depth: float32) : unit =
         draw(bounds, color, depth)

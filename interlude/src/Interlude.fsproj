@@ -32,6 +32,23 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>DanCalc\msd.exe</Link>
     </Content>
+    <!--
+      MinaCalc bridge: copied next to the game automatically when it has been built
+      (cargo build, see tools/minacalc-bridge) so that dev/debug builds and locally
+      packaged releases get MSD/SSR too
+    -->
+    <Content Include="..\..\tools\minacalc-bridge\target\release\interlude-minacalc-bridge.exe"
+             Condition="Exists('..\..\tools\minacalc-bridge\target\release\interlude-minacalc-bridge.exe')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Link>MinaCalc\interlude-minacalc-bridge.exe</Link>
+    </Content>
+    <Content Include="..\..\tools\minacalc-bridge\target\release\interlude-minacalc-bridge"
+             Condition="Exists('..\..\tools\minacalc-bridge\target\release\interlude-minacalc-bridge')">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Link>MinaCalc\interlude-minacalc-bridge</Link>
+    </Content>
     <Compile Include="Resources\EmbeddedResource.fs" />
     <Compile Include="Updates.fs" />
     <Compile Include="Content\Sprites.fs" />
