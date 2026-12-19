@@ -1,0 +1,35 @@
+name: Source archive with submodules
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source and submodules
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref_name }}
+          submodules: recursive
+
+      - name: Create self-contained source ZIP
+        run: zip -r Interlude-source-with-submodules.zip . -x ".git/*" "*/.git/*" ".git" "*/.git"
+
+      - name: Attach ZIP to release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Interlude-source-with-submodules.zip
+
+      - name: Save ZIP as workflow artifact
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Interlude-source-with-submodules
+          path: Interlude-source-with-submodules.zip
