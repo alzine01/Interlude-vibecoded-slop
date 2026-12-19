@@ -258,7 +258,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             sound.Stop()
             preview_playing <- false
         | Some sound ->
-            sound.Play(0.7)
+            sound.Play(0.4)
             preview_playing <- true
         | None ->
             if not preview_loading then
@@ -277,7 +277,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                             else
                                 try
                                     let sound = SoundEffect.FromStream(sprintf "OSU_PREVIEW_%i" data.id, stream)
-                                    sound.Play(0.7)
+                                    sound.Play(0.4)
                                     preview_sound <- Some sound
                                     preview_playing <- true
                                 with err ->
