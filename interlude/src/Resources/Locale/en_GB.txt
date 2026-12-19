@@ -14,6 +14,7 @@ beatmap_browser.details.no_comments=No comments yet.
 beatmap_browser.details.no_description=No description provided.
 beatmap_browser.details.open=Open on osu!
 beatmap_browser.details.setup_api=osu! api setup
+beatmap_browser.details.tags=Tags
 beatmap_browser.api=osu! API
 beatmap_browser.api.client_id=Client ID
 beatmap_browser.api.client_secret=Client secret

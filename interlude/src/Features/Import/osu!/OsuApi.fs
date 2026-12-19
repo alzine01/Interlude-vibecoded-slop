@@ -245,17 +245,102 @@ module OsuApi =
             Logging.Warn "Could not parse osu! beatmapset details: %O" err
             None
 
-    /// Cover art, description and comment count for a beatmapset, no login needed
+    /// The mirror rate limits aggressively, so give it a few chances before giving up
+    let private mirror_details_json (beatmapset_id: int) : Async<string option> =
+        async {
+            let mutable attempt = 0
+            let mutable result = None
+
+            while result.IsNone && attempt < 3 do
+                attempt <- attempt + 1
+
+                try
+                    let! response =
+                        http.GetAsync(sprintf "https://catboy.best/api/v2/beatmapsets/%i" beatmapset_id)
+                        |> Async.AwaitTask
+
+                    if response.StatusCode = Net.HttpStatusCode.TooManyRequests then
+                        Logging.Info "Mirror is rate limiting, retrying details for beatmapset %i" beatmapset_id
+                        do! Async.Sleep 3000
+                    elif response.IsSuccessStatusCode then
+                        let! text = response.Content.ReadAsStringAsync() |> Async.AwaitTask
+                        result <- Some text
+                    else
+                        Logging.Warn
+                            "Details request for beatmapset %i returned %O"
+                            beatmapset_id
+                            response.StatusCode
+
+                        attempt <- 3
+                with err ->
+                    Logging.Warn "Details request for beatmapset %i failed: %O" beatmapset_id err
+                    attempt <- 3
+
+            return result
+        }
+
+    /// Fallback that needs the oauth client, used when the mirror won't answer
+    let private official_details_json (beatmapset_id: int) : Async<string option> =
+        async {
+            if not (is_configured ()) then
+                return None
+            else
+                let! token_result = get_token ()
+
+                match token_result with
+                | None -> return None
+                | Some bearer ->
+                    try
+                        use request =
+                            new HttpRequestMessage(
+                                HttpMethod.Get,
+                                sprintf "https://osu.ppy.sh/api/v2/beatmapsets/%i" beatmapset_id
+                            )
+
+                        request.Headers.Authorization <- AuthenticationHeaderValue("Bearer", bearer)
+                        let! response = http.SendAsync request |> Async.AwaitTask
+
+                        if not response.IsSuccessStatusCode then
+                            Logging.Warn "osu! api details returned %O" response.StatusCode
+                            return None
+                        else
+                            let! text = response.Content.ReadAsStringAsync() |> Async.AwaitTask
+                            return Some text
+                    with err ->
+                        Logging.Warn "osu! api details error: %O" err
+                        return None
+        }
+
+    /// Cover art, description, tags and comment count for a beatmapset, no login needed
     let fetch_details (beatmapset_id: int) : Async<OsuBeatmapsetDetails option> =
         async {
-            try
-                let! text =
-                    http.GetStringAsync(sprintf "https://catboy.best/api/v2/beatmapsets/%i" beatmapset_id)
-                    |> Async.AwaitTask
+            let! mirror = mirror_details_json beatmapset_id
 
-                return parse_details text
+            match mirror with
+            | Some text -> return parse_details text
+            | None ->
+                let! official = official_details_json beatmapset_id
+
+                match official with
+                | Some text -> return parse_details text
+                | None -> return None
+        }
+
+    /// The raw .osu file for one difficulty, so charts can be rated before installing them
+    let fetch_beatmap_file (beatmap_id: int) : Async<string option> =
+        async {
+            try
+                let! response =
+                    http.GetAsync(sprintf "https://catboy.best/osu/%i" beatmap_id) |> Async.AwaitTask
+
+                if not response.IsSuccessStatusCode then
+                    Logging.Warn "osu! file request for %i returned %O" beatmap_id response.StatusCode
+                    return None
+                else
+                    let! text = response.Content.ReadAsStringAsync() |> Async.AwaitTask
+                    return Some text
             with err ->
-                Logging.Warn "Could not load details for osu! beatmapset %i: %O" beatmapset_id err
+                Logging.Warn "osu! file request for %i failed: %O" beatmap_id err
                 return None
         }
 

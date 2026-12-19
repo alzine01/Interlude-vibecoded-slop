@@ -1,6 +1,7 @@
 namespace Interlude.Features.Import.Osu
 
 open System
+open System.IO
 open Percyqaz.Common
 open Percyqaz.Flux.Graphics
 open Percyqaz.Flux.Input
@@ -32,6 +33,56 @@ module private TextWrap =
         if current <> "" then lines.Add current
 
         List.ofSeq lines
+
+/// Interlude's own star rating + MinaCalc MSD for a difficulty, without installing it
+type private PreviewRating =
+    {
+        InterludeRating: float32
+        Msd: float32 option
+    }
+
+module private Preview =
+
+    let private folder = Path.Combine(Path.GetTempPath(), "Interlude-osu-preview")
+
+    /// Rates a single difficulty from the text of its .osu file
+    let rate (beatmap_id: int) (osu_file: string) : PreviewRating option =
+        try
+            Directory.CreateDirectory folder |> ignore
+            let path = Path.Combine(folder, sprintf "%i.osu" beatmap_id)
+            File.WriteAllText(path, osu_file)
+
+            match Prelude.Formats.Osu.Beatmap.TryReadFromFile path with
+            | Error reason ->
+                Logging.Debug "Could not parse preview .osu %i: %s" beatmap_id reason
+                None
+            | Ok beatmap ->
+                let options: Prelude.Formats.Conversions.ConversionOptions =
+                    {
+                        AssetMode = Prelude.Formats.Conversions.AssetMode.Copy
+                        EtternaPackName = None
+                        ChangedAfter = None
+                        PackName = "preview"
+                    }
+
+                let context: Prelude.Formats.Conversions.ConversionContext =
+                    { Options = options; OriginalPath = path }
+
+                match Prelude.Formats.Conversions.OsuConverter.convert beatmap context with
+                | Error skipped ->
+                    Logging.Debug "Could not convert preview .osu %i: %O" beatmap_id skipped
+                    None
+                | Ok chart ->
+                    let notes = chart.Chart.ToNoteData()
+                    let rating = Prelude.Calculator.Difficulty.calculate(1.0f<rate>, notes)
+
+                    let msd =
+                        Interlude.Features.LevelSelect.MinaCalcRating.calculate_overall_msd 1.0f<rate> notes
+
+                    Some { InterludeRating = rating.Overall; Msd = msd }
+        with err ->
+            Logging.Debug "Could not rate preview .osu %i: %O" beatmap_id err
+            None
 
 /// Lets you paste an osu! oauth client id + secret so comments can be read in-game
 type OsuApiSetupPage() =
@@ -110,6 +161,8 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
     let cover_fade = Animation.Fade(0.0f)
     let mutable download_status = BeatmapDownloadStatus.NotDownloaded
     let mutable download_progress = 0.0f
+    let mutable preview_ratings: Map<int, PreviewRating> = Map.empty
+    let mutable unloaded = false
 
     let status_text, status_color =
         match data.status with
@@ -174,6 +227,8 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
     /// The cover is a full size texture, so it has to be released when the page closes
     member this.Unload() : unit =
+        unloaded <- true
+
         match cover with
         | Some sprite ->
             Sprite.destroy sprite |> ignore
@@ -204,6 +259,23 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         }
         |> Async.Start
 
+    /// Downloads the .osu files one at a time and rates them with Interlude + MinaCalc
+    member private this.LoadRatings() : unit =
+        async {
+            for bm in beatmaps |> Array.truncate 6 do
+                if not unloaded then
+                    let! osu_file = OsuApi.fetch_beatmap_file bm.id
+
+                    match osu_file with
+                    | Some osu_file ->
+                        match Preview.rate bm.id osu_file with
+                        | Some rating ->
+                            GameThread.defer(fun () -> preview_ratings <- Map.add bm.id rating preview_ratings)
+                        | None -> ()
+                    | None -> ()
+        }
+        |> Async.Start
+
     member private this.Download() : unit =
         if
             download_status = BeatmapDownloadStatus.NotDownloaded
@@ -218,6 +290,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         this.LoadCover()
         this.LoadDetails()
         this.LoadComments()
+        this.LoadRatings()
 
         this.Add(
             AngledButton(download_label, (fun () -> this.Download()), (fun () -> Colors.cyan.O3))
@@ -255,8 +328,9 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         | Some sprite -> Render.sprite hero (Color.White.O4a(cover_fade.Alpha)) sprite
         | None -> ()
 
-        // keep the text readable on top of bright cover art
-        Render.rect hero (Color.Black.O3)
+        // only darken enough to keep the text readable - the art should still show through
+        Render.rect hero (Color.Black.O4a 60)
+        Render.rect (hero.SliceB(110.0f)) (Color.Black.O4a 90)
 
         let hero_inner = hero.Shrink(40.0f, 0.0f).ShrinkY(26.0f)
         let subtitle_rect = hero_inner.SliceB(28.0f)
@@ -320,11 +394,22 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
         line stats 18.0f Colors.grey_1 30.0f
 
-        header (%"beatmap_browser.details.difficulties")
+        if beatmaps.Length > 1 then
+            header (sprintf "%s (%i)" %"beatmap_browser.details.difficulties" beatmaps.Length)
+        else
+            header (%"beatmap_browser.details.difficulties")
 
         for bm in beatmaps |> Array.truncate 8 do
+            let ratings =
+                match Map.tryFind bm.id preview_ratings with
+                | Some r ->
+                    match r.Msd with
+                    | Some msd -> sprintf "     IL %.2f   MSD %.1f" r.InterludeRating msd
+                    | None -> sprintf "     IL %.2f" r.InterludeRating
+                | None -> ""
+
             line
-                (sprintf "%s %.2f     %s" Icons.STAR bm.difficulty_rating bm.version)
+                (sprintf "%s %.2f     %s%s" Icons.STAR bm.difficulty_rating bm.version ratings)
                 20.0f
                 Colors.white
                 30.0f
@@ -335,6 +420,46 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
             for text in TextWrap.lines 17.0f text_width d.Description |> List.truncate 12 do
                 line text 17.0f Colors.grey_1 24.0f
+        | _ -> ()
+
+        match details with
+        | Some d when d.Tags <> "" ->
+            header (%"beatmap_browser.details.tags")
+
+            let tag_scale = 15.0f
+            let mutable tx = body.Left
+            let mutable ty = y
+
+            for tag in d.Tags.Split(' ', StringSplitOptions.RemoveEmptyEntries) |> Array.truncate 14 do
+                let text =
+                    if tag.Length > 20 then
+                        tag.Substring(0, 20)
+                    else
+                        tag
+
+                let width = Text.measure(Style.font, text) * tag_scale + 18.0f
+
+                if tx + width > body.Left + text_width then
+                    tx <- body.Left
+                    ty <- ty + 32.0f
+
+                if ty + 26.0f <= body.Bottom then
+                    let chip = Rect.FromSize(tx, ty, width, 26.0f)
+                    Render.rect chip Colors.shadow_1.O3
+
+                    Text.draw_aligned(
+                        Style.font,
+                        text,
+                        tag_scale,
+                        tx + 9.0f,
+                        ty + 3.0f,
+                        Colors.grey_1,
+                        Alignment.LEFT
+                    )
+
+                tx <- tx + width + 6.0f
+
+            y <- ty + 34.0f
         | _ -> ()
 
         // right column: comments
@@ -348,6 +473,10 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             if comments_room then
                 Text.draw_aligned(Style.font, text, scale, comments_left, cy, color, Alignment.LEFT)
                 cy <- cy + height
+
+        Render.rect
+            (Rect.FromSize(comments_left - 26.0f, body.Top, 1.0f, body.Height))
+            Colors.white.O1
 
         let comments_header =
             if comment_count > 0 then
