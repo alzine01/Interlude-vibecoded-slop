@@ -2,6 +2,7 @@ Interlude — MinaCalc experiment
 An experimental personal fork of YAVSRG / Interlude, based on Interlude 0.7.28.9. This is not an official Interlude release.
 
 What this fork changes
+Adds a built-in Dark theme with subdued menu surfaces and backgrounds. New installations use it by default; existing users can choose Dark in Options by searching for “theme”. Select Default or a custom theme to restore its original appearance. Gameplay background dim is unchanged.
 Integrates MinaCalc v527 as a separate chart difficulty rating, displayed alongside Interlude’s native difficulty rating.
 Adds score-based MinaCalc SSR to the post-play screen.
 Adjusts the results layout to separate the native rating, MSD, SSR, Dan estimate, and combo.

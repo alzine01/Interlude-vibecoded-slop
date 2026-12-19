@@ -14,8 +14,9 @@ open Interlude.Resources
 
 module Themes =
 
-    /// Theme IDs are: *default (represents embedded theme), or the name of a folder under Themes
+    /// Built-in themes share the embedded assets; other IDs are folder names under Themes.
     let private DEFAULT_ID = "*default"
+    let private DARK_ID = "*dark"
 
     let private DEFAULT: Theme =
         Theme.FromZipStream(EmbeddedResource.GetStream("default.zip"))
@@ -24,19 +25,20 @@ module Themes =
     let private loaded = Dictionary<string, Theme>()
     let mutable current = DEFAULT
     let mutable current_config = current.Config
-    let private _selected_id = Setting.simple DEFAULT_ID
+    let private _selected_id = Setting.simple DARK_ID
 
     /// Once called: All themes from the Themes folder have been read; The valid ones are loaded into the available list
     /// Can be called multiple times to re-load with the latest data
     let private load () =
         loaded.Clear()
-        loaded.Add("*default", DEFAULT)
+        loaded.Add(DEFAULT_ID, DEFAULT)
+        loaded.Add(DARK_ID, DEFAULT)
 
         for source in Directory.EnumerateDirectories(get_game_folder("Themes")) do
             let id = Path.GetFileName(source)
 
             try
-                if id = DEFAULT_ID then
+                if id = DEFAULT_ID || id = DARK_ID then
                     failwith "How did we get here?"
 
                 let theme = Theme.FromFolderName(id)
@@ -50,6 +52,7 @@ module Themes =
 
     /// (Re)loads all textures, sounds, fonts from the currently active theme
     let private load_current () : unit =
+        Palette.dark_surfaces <- _selected_id.Value = DARK_ID
         let missing_textures = ResizeArray()
         let available_textures = ResizeArray()
 
@@ -156,7 +159,9 @@ module Themes =
 
     /// Each theme ID and its name, in no particular order
     let list () : (string * string) array =
-        loaded |> Seq.map(fun kvp -> (kvp.Key, kvp.Value.Config.Name)) |> Array.ofSeq
+        loaded
+        |> Seq.map(fun kvp -> (kvp.Key, if kvp.Key = DARK_ID then "Dark" else kvp.Value.Config.Name))
+        |> Array.ofSeq
 
     let create_new (id: string) : bool =
         let id = Text.RegularExpressions.Regex("[^a-zA-Z0-9_-]").Replace(id, "")

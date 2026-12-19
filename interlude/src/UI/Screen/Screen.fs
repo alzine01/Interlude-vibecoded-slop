@@ -201,6 +201,10 @@ module Screen =
             if enable_background && current_type <> ScreenType.SplashScreen then
                 if (current_type <> ScreenType.Play || Background.dim_percent.Value < 1.0f) then
                     Background.draw_with_dim(this.Bounds, Color.White, 1.0f)
+
+                    // Keep artwork subdued in menus, but never change gameplay background dim.
+                    if Palette.dark_surfaces && current_type <> ScreenType.Play then
+                        Render.rect this.Bounds (Color.FromArgb(100, 0, 0, 0))
                 else
                     Render.rect this.Bounds Color.Black
 
