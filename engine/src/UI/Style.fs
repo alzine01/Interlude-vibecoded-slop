@@ -105,6 +105,8 @@ type PaletteColor =
 
 module Palette =
 
+    // Applications can opt into darker UI surfaces without changing text/highlight colors.
+    let mutable dark_surfaces = false
     let accent_color = Animation.Color(Color.Blue)
     let set_accent_color col = accent_color.Target <- col
 
@@ -117,11 +119,14 @@ module Palette =
         let gd = (255.0f - g * brightness) * white
         let bd = (255.0f - b * brightness) * white
 
+        let surface_scale =
+            if dark_surfaces && brightness <= 0.9f && white <= 0.2f then 0.48f else 1.0f
+
         Color.FromArgb(
             alpha,
-            int((r + rd) * brightness) |> min 255,
-            int((g + gd) * brightness) |> min 255,
-            int((b + bd) * brightness) |> min 255
+            int((r + rd) * brightness * surface_scale) |> min 255,
+            int((g + gd) * brightness * surface_scale) |> min 255,
+            int((b + bd) * brightness * surface_scale) |> min 255
         )
 
     let WHITE = { Alpha = 255; Brightness = 1f; White = 1f }
