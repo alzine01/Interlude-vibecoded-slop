@@ -102,7 +102,7 @@ type private PackStatsPanel(pack: EtternaOnlinePack) =
             y <- y + 24.0f
 
             for line in
-                TextWrap.wrap 14.0f (inner.Width) (tags |> List.map (fun t -> "#" + t) |> String.concat "   ")
+                TextWrap.lines 14.0f (inner.Width) (tags |> List.map (fun t -> "#" + t) |> String.concat "   ")
                 |> List.truncate 3 do
                 Text.draw_aligned(Style.font, line, 14.0f, inner.Left, y, Colors.cyan_accent, Alignment.LEFT)
                 y <- y + 22.0f

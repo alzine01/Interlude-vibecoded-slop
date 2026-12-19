@@ -556,8 +556,7 @@ type BeatmapPackDownloadButton(data: MinoBeatmapSet) as this =
 
 /// One difficulty of a beatmapset, laid out like EtternaOnline's song rows
 type BeatmapDifficultyRow
-    (data: MinoBeatmapSet, beatmap: MinoBeatmap, activate: unit -> unit, get_art: int -> Sprite option)
-    as this =
+    (data: MinoBeatmapSet, beatmap: MinoBeatmap, activate: unit -> unit, get_art: int -> Sprite option) =
     inherit
         Container(
             NodeType.Button(fun () ->
