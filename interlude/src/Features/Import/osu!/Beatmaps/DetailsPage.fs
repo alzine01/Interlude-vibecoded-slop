@@ -3,6 +3,7 @@ namespace Interlude.Features.Import.Osu
 open System
 open Percyqaz.Common
 open Percyqaz.Flux.Graphics
+open Percyqaz.Flux.Input
 open Percyqaz.Flux.Windowing
 open Percyqaz.Flux.UI
 open Prelude
@@ -96,7 +97,7 @@ type private CommentsState =
     | UnavailableComments
 
 type private BeatmapDetailsView(data: MinoBeatmapSet) =
-    inherit NavigationContainer.Row()
+    inherit NavigationContainer.Base()
 
     let hero_height = 250.0f
     let body_scale = 21.0f
@@ -141,6 +142,16 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             sprintf "%s %i%%" Icons.REFRESH_CW (int (download_progress * 100.0f))
         | BeatmapDownloadStatus.Installed -> Icons.CHECK + " " + %"beatmap_browser.details.installed"
         | BeatmapDownloadStatus.DownloadFailed -> Icons.X + " " + %"beatmap_browser.details.download_failed"
+
+    override this.Navigate() : unit =
+        if this.CanPrevious() && (%%"left").Pressed() then
+            this.Previous()
+
+        if this.CanNext() && (%%"right").Pressed() then
+            this.Next()
+
+        if (%%"select").Pressed() then
+            this.SelectFocusedChild()
 
     member private this.LoadDetails() : unit =
         async {
