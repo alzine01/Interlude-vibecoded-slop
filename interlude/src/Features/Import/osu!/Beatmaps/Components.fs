@@ -102,6 +102,16 @@ module TextWrap =
         |> Array.collect(fun paragraph -> wrap scale max_width paragraph |> Array.ofList)
         |> List.ofArray
 
+/// Drawing helpers for the search result cards
+module private CardChrome =
+
+    /// Draws a rect's four edges - `Render.rect_edges` fills the whole rect, so each side is drawn separately
+    let outline (r: Rect) (thickness: float32) (color: Color) : unit =
+        Render.rect (Rect.FromSize(r.Left, r.Top, r.Width, thickness)) color
+        Render.rect (Rect.FromSize(r.Left, r.Bottom - thickness, r.Width, thickness)) color
+        Render.rect (Rect.FromSize(r.Left, r.Top, thickness, r.Height)) color
+        Render.rect (Rect.FromSize(r.Right - thickness, r.Top, thickness, r.Height)) color
+
 type BeatmapDownloadStatus =
     | NotDownloaded
     | Downloading
@@ -311,30 +321,27 @@ type private BeatmapImportCard
         let inner = bounds.Shrink(24.0f, 16.0f)
         let text_width = inner.Width - 40.0f
 
-        // the cover art fills the card, washed with the theme's shadow colour so it stays visible in both modes
-        Render.rect bounds (!*(Palette.DARK.O2))
+        // the cover art fills the card, with the lightest possible wash so it stays visible in both modes
+        Render.rect bounds (!*(Palette.DARK.O1))
 
         match get_art data.id with
-        | Some sprite -> Render.sprite bounds (Color.White.O4a (if this.Focused then 255 else 225)) sprite
+        | Some sprite -> Render.sprite bounds Color.White sprite
         | None -> ()
 
-        // a gradient from the left, where the text sits, leaving the art clear on the right
+        // a gradient from the left, where the text sits, leaving the art clear on the right.
+        // hovering simply lifts the wash so the art brightens instead of being covered up
         let bands = 8
         let band_width = bounds.Width * 0.72f / float32 bands
+        let intensity = if this.Focused then 115 else 155
 
         for i in 0 .. bands - 1 do
             Render.rect
                 (Rect.FromSize(bounds.Left + band_width * float32 i, bounds.Top, band_width + 1.0f, bounds.Height))
-                (Palette.shadow (max 0 (150 - 16 * i)))
+                (Palette.shadow (max 0 (intensity - 15 * i)))
 
-        Render.rect (bounds.SliceB(54.0f)) (Palette.shadow 80)
+        Render.rect (bounds.SliceB(54.0f)) (Palette.shadow (if this.Focused then 40 else 70))
 
-        Render.rect_edges
-            bounds.Left
-            bounds.Top
-            bounds.Right
-            bounds.Bottom
-            (if this.Focused then !*(Palette.ACCENT) else !*(Palette.MAIN.O1))
+        CardChrome.outline bounds 2.0f (if this.Focused then !*(Palette.ACCENT) else !*(Palette.MAIN.O1))
 
         Text.draw_aligned(
             Style.font,
@@ -387,7 +394,7 @@ type private BeatmapImportCard
 
         Render.rect pill (!*(Palette.DARK_100))
         Render.rect pill (fill.O1)
-        Render.rect_edges pill.Left pill.Top pill.Right pill.Bottom (fill.O3)
+        CardChrome.outline pill 1.0f (fill.O3)
         Text.draw_aligned(Style.font, status_text, 15.0f, pill.CenterX, pill.Top + 6.0f, border, Alignment.CENTER)
 
         let mutable x = pill.Right + 14.0f
@@ -397,17 +404,17 @@ type private BeatmapImportCard
             x <- x + 11.0f
 
         // the difficulties of the focused card are listed inside it, so nothing spills into the grid
-        if this.Focused && beatmaps.Length > 0 then
+        if this.Focused && beatmaps.Length > 1 then
             let row_height = 30.0f
             let shown = beatmaps |> Array.truncate 5
             let popover_height = row_height * float32 shown.Length + Style.PADDING * 2.0f
 
             let popover_bounds =
-                Rect.FromSize(bounds.Right - 390.0f, bounds.Top + 14.0f, 360.0f, popover_height)
+                Rect.FromSize(bounds.Right - 330.0f, bounds.Top + 12.0f, 300.0f, popover_height)
 
-            Render.rect popover_bounds (!*(Palette.DARK_100))
+            Render.rect popover_bounds (!*(Palette.DARK))
             Render.rect popover_bounds (fill.O1)
-            Render.rect_edges popover_bounds.Left popover_bounds.Top popover_bounds.Right popover_bounds.Bottom (!*(Palette.MAIN.O2))
+            CardChrome.outline popover_bounds 1.0f (!*(Palette.MAIN.O2))
 
             let mutable y = popover_bounds.Top + Style.PADDING
 
