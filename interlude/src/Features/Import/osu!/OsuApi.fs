@@ -13,7 +13,9 @@ open Prelude
 open Prelude.Data
 
 /// Marks a line of a description that is an image url rather than text
-let description_image_marker = '\u0001'
+module OsuDescriptionText =
+
+    let image_marker = '\u0001'
 
 /// Extra information about a beatmapset that the search results don't carry
 type OsuBeatmapsetDetails =
@@ -161,7 +163,7 @@ module private OsuJson =
                             let url = tag_text.Substring(value_start, value_end - value_start).Trim()
 
                             if url <> "" then
-                                builder.Append('\n').Append(description_image_marker).Append(url).Append('\n')
+                                builder.Append('\n').Append(OsuDescriptionText.image_marker).Append(url).Append('\n')
                                 |> ignore
 
                 i <- i + 1
@@ -185,7 +187,7 @@ module private OsuJson =
                                 let url = text.Substring(close + 1, index - close - 1).Trim()
 
                                 if url <> "" then
-                                    builder.Append('\n').Append(description_image_marker).Append(url).Append('\n')
+                                    builder.Append('\n').Append(OsuDescriptionText.image_marker).Append(url).Append('\n')
                                     |> ignore
 
                                 i <- index + 6
@@ -329,7 +331,7 @@ module private OsuJson =
             |> Array.map(fun line -> line.Trim())
             |> Array.map(fun line ->
                 if is_image_url line then
-                    sprintf "%c%s" description_image_marker line
+                    sprintf "%c%s" OsuDescriptionText.image_marker line
                 else
                     line
             )

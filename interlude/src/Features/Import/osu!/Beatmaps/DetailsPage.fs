@@ -375,7 +375,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                     | Some d when d.Description <> "" ->
                         d.Description.Split('\n')
                         |> Array.map(fun line ->
-                            if line.Length > 0 && line.[0] = description_image_marker then
+                            if line.Length > 0 && line.[0] = OsuDescriptionText.image_marker then
                                 line.Substring 1, true
                             else
                                 line, false
