@@ -19,6 +19,10 @@ type OsuBeatmapsetDetails =
         Description: string
         CommentsCount: int
         Tags: string
+        Source: string
+        Genre: string
+        Language: string
+        Packs: string array
     }
 
 type OsuComment =
@@ -230,8 +234,34 @@ module OsuApi =
 
             let description =
                 match OsuJson.try_prop "description" root with
-                | Some d -> OsuJson.strip_bbcode (OsuJson.string_prop "bbcode" d)
+                | Some d ->
+                    let bbcode = OsuJson.string_prop "bbcode" d
+
+                    if bbcode = "" then
+                        OsuJson.strip_bbcode (OsuJson.string_prop "description" d)
+                    else
+                        OsuJson.strip_bbcode bbcode
                 | None -> ""
+
+            let named (name: string) : string =
+                match OsuJson.try_prop name root with
+                | Some element -> OsuJson.string_prop "name" element
+                | None -> ""
+
+            let packs =
+                match OsuJson.try_prop "pack_tags" root with
+                | Some pack_tags when pack_tags.ValueKind = JsonValueKind.Array ->
+                    pack_tags.EnumerateArray()
+                    |> Seq.choose (fun element ->
+                        if element.ValueKind <> JsonValueKind.String then
+                            None
+                        else
+                            match element.GetString() with
+                            | null -> None
+                            | name -> Some name
+                    )
+                    |> Array.ofSeq
+                | _ -> [||]
 
             Some
                 {
@@ -240,6 +270,10 @@ module OsuApi =
                     Description = description
                     CommentsCount = OsuJson.int_prop "comments_count" root
                     Tags = OsuJson.string_prop "tags" root
+                    Source = OsuJson.string_prop "source" root
+                    Genre = named "genre"
+                    Language = named "language"
+                    Packs = packs
                 }
         with err ->
             Logging.Warn "Could not parse osu! beatmapset details: %O" err

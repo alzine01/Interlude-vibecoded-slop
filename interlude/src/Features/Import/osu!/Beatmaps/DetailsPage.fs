@@ -39,6 +39,9 @@ type private PreviewRating =
     {
         InterludeRating: float32
         Msd: float32 option
+        Bpm: float
+        Tags: string
+        Source: string
     }
 
 module private Preview =
@@ -79,7 +82,19 @@ module private Preview =
                     let msd =
                         Interlude.Features.LevelSelect.MinaCalcRating.calculate_overall_msd 1.0f<rate> notes
 
-                    Some { InterludeRating = rating.Overall; Msd = msd }
+                    let bpm =
+                        match TimeArray.first chart.Chart.BPM with
+                        | Some first -> float first.Data
+                        | None -> 0.0
+
+                    Some
+                        {
+                            InterludeRating = rating.Overall
+                            Msd = msd
+                            Bpm = bpm
+                            Tags = chart.Header.Tags
+                            Source = defaultArg chart.Header.Source ""
+                        }
         with err ->
             Logging.Debug "Could not rate preview .osu %i: %O" beatmap_id err
             None
@@ -152,7 +167,10 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
     let hero_height = 280.0f
 
-    let beatmaps = data.beatmaps |> Array.filter(fun bm -> bm.mode = "mania")
+    let beatmaps =
+        data.beatmaps
+        |> Array.filter(fun bm -> bm.mode = "mania")
+        |> Array.sortBy(fun bm -> bm.difficulty_rating)
 
     let mutable details: OsuBeatmapsetDetails option = None
     let mutable comments_state = LoadingComments
@@ -262,7 +280,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
     /// Downloads the .osu files one at a time and rates them with Interlude + MinaCalc
     member private this.LoadRatings() : unit =
         async {
-            for bm in beatmaps |> Array.truncate 6 do
+            for bm in beatmaps |> Array.truncate 10 do
                 if not unloaded then
                     let! osu_file = OsuApi.fetch_beatmap_file bm.id
 
@@ -353,14 +371,74 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         Text.fill(Style.font, status_text, badge.Shrink(10.0f, 8.0f), status_color, Alignment.CENTER)
 
         // ------------------------------------------------ body
-        let body =
-            bounds.ShrinkT(hero_height).ShrinkB(100.0f).Shrink(40.0f, 26.0f)
+        let body = bounds.ShrinkT(hero_height).ShrinkB(100.0f).Shrink(40.0f, 26.0f)
 
-        let text_width = body.Width * 0.50f
+        let text_width = body.Width * 0.52f
         let comments_left = body.Left + body.Width * 0.58f
         let comments_width = body.Width * 0.40f
 
-        // left column: stats, difficulties, description
+        /// Lays out little labelled chips, wrapping as needed. Returns the y below them
+        let chips (start_x: float32) (width: float32) (start_y: float32) (items: string array) : float32 =
+            let scale = 15.0f
+            let mutable tx = start_x
+            let mutable ty = start_y
+
+            for item in items |> Array.truncate 12 do
+                let text = if item.Length > 22 then item.Substring(0, 22) else item
+                let w = Text.measure(Style.font, text) * scale + 18.0f
+
+                if tx + w > start_x + width then
+                    tx <- start_x
+                    ty <- ty + 32.0f
+
+                if ty + 28.0f <= body.Bottom then
+                    Render.rect (Rect.FromSize(tx, ty, w, 26.0f)) Colors.shadow_1.O3
+
+                    Text.draw_aligned(
+                        Style.font,
+                        text,
+                        scale,
+                        tx + 9.0f,
+                        ty + 3.0f,
+                        Colors.grey_1,
+                        Alignment.LEFT
+                    )
+
+                tx <- tx + w + 6.0f
+
+            ty + 34.0f
+
+        let bpm, comment_count =
+            match details with
+            | Some d -> d.Bpm, d.CommentsCount
+            | None -> 0.0, 0
+
+        // fall back on what the .osu files tell us when the api doesn't answer
+        let bpm =
+            if bpm > 0.0 then
+                bpm
+            else
+                preview_ratings
+                |> Map.tryPick (fun _ r -> if r.Bpm > 0.0 then Some r.Bpm else None)
+                |> Option.defaultValue 0.0
+
+        let tags_text =
+            match details with
+            | Some d when d.Tags <> "" -> d.Tags
+            | _ ->
+                preview_ratings
+                |> Map.tryPick (fun _ r -> if r.Tags <> "" then Some r.Tags else None)
+                |> Option.defaultValue ""
+
+        let source_text =
+            match details with
+            | Some d when d.Source <> "" -> d.Source
+            | _ ->
+                preview_ratings
+                |> Map.tryPick (fun _ r -> if r.Source <> "" then Some r.Source else None)
+                |> Option.defaultValue ""
+
+        // ------------------------------------------------ left column
         let mutable y = body.Top
         let mutable room = true
 
@@ -376,11 +454,6 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             y <- y + 10.0f
             line text 18.0f status_color 26.0f
             y <- y + 2.0f
-
-        let bpm, comment_count =
-            match details with
-            | Some d -> d.Bpm, d.CommentsCount
-            | None -> 0.0, 0
 
         let stats =
             [
@@ -399,70 +472,67 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         else
             header (%"beatmap_browser.details.difficulties")
 
-        for bm in beatmaps |> Array.truncate 8 do
-            let ratings =
+        let rating_column = body.Left + text_width * 0.75f
+        let msd_column = body.Left + text_width
+
+        for bm in beatmaps |> Array.truncate 10 do
+            if room && y + 30.0f > body.Bottom then
+                room <- false
+
+            if room then
+                Text.fill(
+                    Style.font,
+                    sprintf "%s %.2f" Icons.STAR bm.difficulty_rating,
+                    Rect.FromSize(body.Left, y, 82.0f, 28.0f),
+                    Colors.grey_1,
+                    Alignment.LEFT
+                )
+
+                Text.fill(
+                    Style.font,
+                    bm.version,
+                    Rect.FromSize(body.Left + 90.0f, y, max 100.0f (rating_column - body.Left - 100.0f), 28.0f),
+                    Colors.white,
+                    Alignment.LEFT
+                )
+
                 match Map.tryFind bm.id preview_ratings with
                 | Some r ->
-                    match r.Msd with
-                    | Some msd -> sprintf "     IL %.2f   MSD %.1f" r.InterludeRating msd
-                    | None -> sprintf "     IL %.2f" r.InterludeRating
-                | None -> ""
+                    Text.draw_aligned(
+                        Style.font,
+                        sprintf "IL %.2f" r.InterludeRating,
+                        17.0f,
+                        rating_column,
+                        y + 2.0f,
+                        Colors.green_accent,
+                        Alignment.RIGHT
+                    )
 
-            line
-                (sprintf "%s %.2f     %s%s" Icons.STAR bm.difficulty_rating bm.version ratings)
-                20.0f
-                Colors.white
-                30.0f
+                    match r.Msd with
+                    | Some msd ->
+                        Text.draw_aligned(
+                            Style.font,
+                            sprintf "MSD %.1f" msd,
+                            17.0f,
+                            msd_column,
+                            y + 2.0f,
+                            Colors.cyan_accent,
+                            Alignment.RIGHT
+                        )
+                    | None -> ()
+                | None -> ()
+
+                y <- y + 30.0f
 
         match details with
         | Some d when d.Description <> "" ->
             header (%"beatmap_browser.details.description")
 
-            for text in TextWrap.lines 17.0f text_width d.Description |> List.truncate 12 do
+            for text in TextWrap.lines 17.0f text_width d.Description |> List.truncate 10 do
                 line text 17.0f Colors.grey_1 24.0f
         | _ -> ()
 
-        match details with
-        | Some d when d.Tags <> "" ->
-            header (%"beatmap_browser.details.tags")
-
-            let tag_scale = 15.0f
-            let mutable tx = body.Left
-            let mutable ty = y
-
-            for tag in d.Tags.Split(' ', StringSplitOptions.RemoveEmptyEntries) |> Array.truncate 14 do
-                let text =
-                    if tag.Length > 20 then
-                        tag.Substring(0, 20)
-                    else
-                        tag
-
-                let width = Text.measure(Style.font, text) * tag_scale + 18.0f
-
-                if tx + width > body.Left + text_width then
-                    tx <- body.Left
-                    ty <- ty + 32.0f
-
-                if ty + 26.0f <= body.Bottom then
-                    let chip = Rect.FromSize(tx, ty, width, 26.0f)
-                    Render.rect chip Colors.shadow_1.O3
-
-                    Text.draw_aligned(
-                        Style.font,
-                        text,
-                        tag_scale,
-                        tx + 9.0f,
-                        ty + 3.0f,
-                        Colors.grey_1,
-                        Alignment.LEFT
-                    )
-
-                tx <- tx + width + 6.0f
-
-            y <- ty + 34.0f
-        | _ -> ()
-
-        // right column: comments
+        // ------------------------------------------------ right column
         let mutable cy = body.Top
         let mutable comments_room = true
 
@@ -474,9 +544,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                 Text.draw_aligned(Style.font, text, scale, comments_left, cy, color, Alignment.LEFT)
                 cy <- cy + height
 
-        Render.rect
-            (Rect.FromSize(comments_left - 26.0f, body.Top, 1.0f, body.Height))
-            Colors.white.O1
+        Render.rect (Rect.FromSize(comments_left - 26.0f, body.Top, 1.0f, body.Height)) Colors.white.O1
 
         let comments_header =
             if comment_count > 0 then
@@ -485,7 +553,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                 %"beatmap_browser.details.comments"
 
         comment_line comments_header 18.0f status_color 30.0f
-        cy <- cy + 10.0f
+        cy <- cy + 8.0f
 
         match comments_state with
         | LoadingComments -> comment_line (%"beatmap_browser.details.comments_loading") 17.0f Colors.grey_2 24.0f
@@ -513,6 +581,41 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                         comment_line text 17.0f Colors.grey_1 23.0f
 
                     cy <- cy + 12.0f
+
+        // ------------------------------------------------ map details
+        cy <- cy + 16.0f
+        comment_line (%"beatmap_browser.details.info") 18.0f status_color 30.0f
+        cy <- cy + 4.0f
+
+        if source_text <> "" then
+            comment_line (%"beatmap_browser.details.source") 15.0f Colors.grey_2 24.0f
+
+            for text in TextWrap.lines 16.0f comments_width source_text |> List.truncate 3 do
+                comment_line text 16.0f Colors.grey_1 22.0f
+
+        match details with
+        | Some d when d.Genre <> "" || d.Language <> "" ->
+            comment_line
+                (sprintf
+                    "%s:  %s        %s:  %s"
+                    %"beatmap_browser.details.genre"
+                    (if d.Genre = "" then "--" else d.Genre)
+                    %"beatmap_browser.details.language"
+                    (if d.Language = "" then "--" else d.Language))
+                16.0f
+                Colors.grey_1
+                26.0f
+        | _ -> ()
+
+        if tags_text <> "" then
+            comment_line (%"beatmap_browser.details.tags") 15.0f Colors.grey_2 24.0f
+            cy <- chips comments_left comments_width cy (tags_text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+
+        match details with
+        | Some d when d.Packs.Length > 0 ->
+            comment_line (%"beatmap_browser.details.packs") 15.0f Colors.grey_2 24.0f
+            cy <- chips comments_left comments_width cy d.Packs
+        | _ -> ()
 
         base.Draw()
 
