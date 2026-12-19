@@ -153,6 +153,7 @@ type GameOptions =
         Language: Setting<string>
         CurrentChart: Setting<string>
         Theme: Setting<string>
+        DarkMode: Setting<bool>
 
         VisualOffset: Setting.Bounded<GameplayTime>
         AudioOffset: Setting.Bounded<GameplayTime>
@@ -227,6 +228,7 @@ type GameOptions =
             Language = Setting.simple "en_GB"
             CurrentChart = Setting.simple ""
             Theme = Themes.selected_id
+            DarkMode = Setting.simple true
 
             VisualOffset =
                 0.0f<ms / rate> |> Setting.bounded(-500.0f<ms / rate>, 500.0f<ms / rate>) |> Setting.roundf_uom 0

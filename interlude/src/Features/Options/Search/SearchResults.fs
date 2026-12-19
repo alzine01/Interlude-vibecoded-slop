@@ -63,6 +63,9 @@ module SearchResults =
             if token_match tokens [| %"system.visualoffset" |] then
                 yield SystemPage.VisualOffset()
 
+            if token_match tokens [| %"system.darkmode"; %"search_keywords.theme"; %"themes.theme" |] then
+                yield SystemPage.DarkMode()
+
             if token_match tokens [| %"system.automatic_offset" |] then
                 yield AudioPage.AutomaticOffset()
 

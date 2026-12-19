@@ -137,7 +137,7 @@ type LoadingState() =
         animation.Update(elapsed_ms)
 
     override this.Draw() : unit =
-        let color = (!*Palette.LIGHT, !*Palette.DARKER)
+        let color = (Palette.bright_text(), !*Palette.DARKER)
         let icon = animation_frames.[animation.Loops % animation_frames.Length]
         Text.fill_b(Style.font, icon, this.Bounds.Shrink(30.0f, 100.0f).SliceT(200.0f), color, Alignment.CENTER)
 

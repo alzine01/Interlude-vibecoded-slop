@@ -207,7 +207,7 @@ type MainMenuScreen() =
             20.0f,
             c,
             this.Bounds.Top + 50.0f + 30.0f * splash_subtitle_fade.Value,
-            (Colors.white.O4a(a1), Palette.color(a1, 0.5f, 0.0f)),
+            (Colors.white.O4a(a1), Palette.shadow a1),
             Alignment.CENTER
         )
 
@@ -217,7 +217,7 @@ type MainMenuScreen() =
             40.0f,
             c,
             this.Bounds.Top - 20.0f + 40.0f * splash_fade.Value,
-            (Colors.white.O4a(a2), Palette.color(a2, 0.5f, 0.0f)),
+            (Colors.white.O4a(a2), Palette.shadow a2),
             Alignment.CENTER
         )
 
