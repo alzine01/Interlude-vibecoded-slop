@@ -107,14 +107,25 @@ module TaskTracking =
     let private cancel_hotspots = ResizeArray<TrackedTask * Rect>()
     let private cancel_room = 28.0f
 
+    /// The space the panel took up when it was last drawn, so moving the mouse onto it keeps it open
+    let mutable panel_area: Rect option = None
+
+    /// Whether the mouse is over the panel - the caller uses this to keep showing it while it's being read
+    let mouse_over () : bool =
+        match panel_area with
+        | Some area -> Mouse.hover area
+        | None -> false
+
+    /// Called when the panel isn't being drawn, so stale hover areas and buttons can't linger
+    let hide () : unit =
+        panel_area <- None
+        cancel_hotspots.Clear()
+
     /// Handles clicks on the cancel buttons drawn last frame
     let update () : unit =
         for task, rect in cancel_hotspots do
             if task.CanCancel && Mouse.hover rect && Mouse.left_clicked () then
                 task.Cancel()
-
-        // the buttons are redrawn every frame, so a click can only ever hit one from the last frame
-        cancel_hotspots.Clear()
 
     let private draw_task (now: int64, opacity: float32, x: float32, y: float32, task: TrackedTask) : float32 =
         let fade_in_out =
@@ -175,7 +186,8 @@ module TaskTracking =
             )
 
             if opacity > 0.5f then
-                cancel_hotspots.Add((task, cancel_button))
+                // slightly larger than the drawn button so it doesn't need pixel perfect aim
+                cancel_hotspots.Add((task, cancel_button.Expand(6.0f)))
 
         let bar_bounds = bounds.SliceB(15.0f).Shrink(5.0f)
 
@@ -219,8 +231,18 @@ module TaskTracking =
 
         cancel_hotspots.Clear()
 
+        let mutable bottom = bounds.Top + 60.0f
+
         for task in list do
+            let task_top = y
             y <- draw_task(now, opacity, x, y, task)
+            bottom <- max bottom (task_top + HEIGHT)
+
+        // a little slack so the mouse doesn't have to be pixel perfect to keep the panel on screen
+        panel_area <- Some(Rect.FromSize(x, bounds.Top, WIDTH, bottom - bounds.Top + 10.0f))
+
+    /// Whether there's anything at all to show - some tasks linger for a moment after they finish
+    let has_tasks () : bool = list.Count > 0
 
     let in_progress () : bool =
         import_queue.Status <> Async.QueueStatus.Idle
