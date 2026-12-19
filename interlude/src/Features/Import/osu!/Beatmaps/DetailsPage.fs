@@ -7,6 +7,7 @@ open Percyqaz.Flux.Graphics
 open Percyqaz.Flux.Input
 open Percyqaz.Flux.Windowing
 open Percyqaz.Flux.UI
+open Percyqaz.Data
 open Prelude
 open Prelude.Data
 open Interlude.UI
@@ -35,6 +36,64 @@ module private TextWrap =
             if current <> "" then lines.Add current
 
             List.ofSeq lines
+
+    /// Shortens text with an ellipsis until it fits within max_width at the given scale
+    let truncate (scale: float32) (max_width: float32) (text: string) : string =
+        if Text.measure(Style.font, text) * scale <= max_width then
+            text
+        else
+            let fits (length: int) =
+                Text.measure(Style.font, text.Substring(0, length) + "...") * scale <= max_width
+
+            let mutable cut = text.Length - 1
+
+            while cut > 0 && not (fits cut) do
+                cut <- cut - 1
+
+            if cut = 0 then "" else text.Substring(0, cut) + "..."
+
+    /// Splits a line into plain text and url segments, so links can be coloured and clicked
+    let link_segments (text: string) : (string * bool) list =
+        let segments = ResizeArray<string * bool>()
+        let lower = text.ToLowerInvariant()
+        let mutable i = 0
+
+        while i < text.Length do
+            let http = lower.IndexOf("http://", i)
+            let https = lower.IndexOf("https://", i)
+
+            let url_at =
+                if http < 0 then https
+                elif https < 0 then http
+                else min http https
+
+            if url_at < 0 then
+                segments.Add((text.Substring i, false))
+                i <- text.Length
+            else
+                if url_at > i then
+                    segments.Add((text.Substring(i, url_at - i), false))
+
+                let mutable url_end = url_at
+
+                while url_end < text.Length && text.[url_end] <> ' ' && text.[url_end] <> '\t' do
+                    url_end <- url_end + 1
+
+                // punctuation at the end of a sentence isn't part of the link
+                let is_punctuation (c: char) = c = '.' || c = ',' || c = ')'
+                let mutable link_end = url_end
+
+                while link_end > url_at && is_punctuation text.[link_end - 1] do
+                    link_end <- link_end - 1
+
+                segments.Add((text.Substring(url_at, link_end - url_at), true))
+
+                if link_end < url_end then
+                    segments.Add((text.Substring(link_end, url_end - link_end), false))
+
+                i <- url_end
+
+        List.ofSeq segments
 
     /// Splits text into lines that fit within max_width, at the given font scale, keeping the line
     /// breaks the author wrote. The engine has no text reflow, so descriptions and comments are laid out manually.
@@ -191,12 +250,17 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
     let mutable preview_ratings: Map<int, PreviewRating> = Map.empty
     let mutable unloaded = false
 
-    // the description scrolls, so its wrapped lines are cached instead of measured every frame
-    let mutable description_lines: string list = []
+    // the description scrolls, so its layout is cached instead of measured every frame
+    let mutable description_items: (string * bool) list = [] // text, and whether it is an image
+    let mutable description_layout: (string * bool * float32) list = [] // text, is an image, height
     let mutable description_width = -1.0f
-    let mutable description_scroll = 0
-    let mutable description_max_scroll = 0
+    let mutable description_images_loaded = -1
+    let mutable description_scroll = 0.0f
+    let mutable description_max_scroll = 0.0f
     let mutable description_region = Rect.FromSize(0.0f, 0.0f, 0.0f, 0.0f)
+    let mutable description_links: (Rect * string) list = []
+    let description_images = System.Collections.Generic.Dictionary<string, Sprite>()
+    let description_requested = System.Collections.Generic.HashSet<string>()
     let mutable difficulties_scroll = 0
     let mutable difficulties_max_scroll = 0
     let mutable difficulties_region = Rect.FromSize(0.0f, 0.0f, 0.0f, 0.0f)
@@ -262,7 +326,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         }
         |> Async.Start
 
-    /// The cover is a full size texture, so it has to be released when the page closes
+    /// The cover and any images in the description are full size textures, released when the page closes
     member this.Unload() : unit =
         unloaded <- true
 
@@ -272,11 +336,55 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             cover <- None
         | None -> ()
 
+        for image in description_images.Values do
+            Sprite.destroy image |> ignore
+
+        description_images.Clear()
+
+    /// Downloads an image from a description once, and uploads it when it arrives
+    member private this.RequestImage(url: string) : unit =
+        if description_requested.Add url then
+            async {
+                let! bitmap = WebServices.download_image.RequestAsync url
+
+                match bitmap with
+                | Some bitmap ->
+                    GameThread.defer(fun () ->
+                        if unloaded then
+                            bitmap.Dispose()
+                        else
+                            description_images.[url] <-
+                                Sprite.upload_one
+                                    false
+                                    LinearSampling
+                                    (SpriteUpload.OfImage(sprintf "OSU_DESC_IMAGE_%i" (hash url), bitmap))
+                    )
+                | None -> ()
+            }
+            |> Async.Start
+
     member private this.LoadDetails() : unit =
         async {
             let! result = OsuApi.fetch_details data.id
 
-            GameThread.defer(fun () -> details <- result)
+            GameThread.defer(fun () ->
+                details <- result
+
+                description_items <-
+                    match result with
+                    | Some d when d.Description <> "" ->
+                        d.Description.Split('\n')
+                        |> Array.map(fun line ->
+                            if line.Length > 0 && line.[0] = description_image_marker then
+                                line.Substring 1, true
+                            else
+                                line, false
+                        )
+                        |> List.ofArray
+                    | _ -> []
+
+                description_width <- -1.0f
+            )
         }
         |> Async.Start
 
@@ -351,21 +459,23 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
     override this.Update(elapsed_ms: float, moved: bool) : unit =
         cover_fade.Update elapsed_ms
 
-        let scroll_amount (region: Rect) (maximum: int) : int =
-            if maximum > 0 && region.Height > 0.0f && Mouse.hover region then
-                let delta = int (Math.Round(float (Mouse.scroll())))
-                if delta = 0 then 0 else -delta
-            else
-                0
+        if difficulties_max_scroll > 0 && difficulties_region.Height > 0.0f && Mouse.hover difficulties_region then
+            let delta = int (Math.Round(float (Mouse.scroll())))
 
-        let difficulties_step = scroll_amount difficulties_region difficulties_max_scroll
-        let description_step = scroll_amount description_region description_max_scroll
+            if delta <> 0 then
+                difficulties_scroll <- max 0 (min difficulties_max_scroll (difficulties_scroll - delta))
 
-        if difficulties_step <> 0 then
-            difficulties_scroll <- max 0 (min difficulties_max_scroll (difficulties_scroll + difficulties_step))
+        // the description is scrolled in pixels because it can contain images
+        if description_max_scroll > 0.0f && description_region.Height > 0.0f && Mouse.hover description_region then
+            let delta = Mouse.scroll()
 
-        if description_step <> 0 then
-            description_scroll <- max 0 (min description_max_scroll (description_scroll + description_step))
+            if delta <> 0.0f then
+                description_scroll <- max 0.0f (min description_max_scroll (description_scroll - delta * 60.0f))
+
+        // a link in the description opens in the browser
+        match description_links |> List.tryFind(fun (rect, _) -> rect.Contains(Mouse.x(), Mouse.y())) with
+        | Some (_, url) when Mouse.left_clicked () -> open_url url
+        | _ -> ()
 
         base.Update(elapsed_ms, moved)
 
@@ -518,29 +628,53 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         let row_height = 30.0f
         let line_height = 24.0f
 
-        let rating_column = body.Left + text_width * 0.75f
-        let msd_column = body.Left + text_width
+        // the rating columns are measured and pulled in from the edge, so scrollbars and long names never sit on top of them
+        let il_width = Text.measure(Style.font, "IL 00.00") * 17.0f
+        let msd_width = Text.measure(Style.font, "MSD 00.0") * 17.0f
+        let msd_column = body.Left + text_width - 14.0f
+        let rating_column = msd_column - msd_width - 12.0f
+        let name_column = body.Left + 90.0f
 
-        // wrap the description up front so the two halves of the column can be sized to what they hold
+        let name_width =
+            max 60.0f (rating_column - il_width - 12.0f - name_column)
+
+
+        // lay the description out up front so the two halves of the column can be sized to what they hold
         let wrap_width = text_width - 12.0f
 
-        match details with
-        | Some d when d.Description <> "" ->
-            if description_width <> wrap_width then
-                description_width <- wrap_width
-                description_lines <- TextWrap.lines 17.0f wrap_width d.Description
-                description_scroll <- 0
-        | _ -> description_lines <- []
+        for url, is_image in description_items do
+            if is_image && not (description_images.ContainsKey url) then
+                this.RequestImage url
+
+        if description_width <> wrap_width || description_images_loaded <> description_images.Count then
+            description_width <- wrap_width
+            description_images_loaded <- description_images.Count
+
+            description_layout <-
+                description_items
+                |> List.collect(fun (text, is_image) ->
+                    if is_image then
+                        let height =
+                            match description_images.TryGetValue text with
+                            | true, sprite ->
+                                min 420.0f (max 40.0f (wrap_width * float32 sprite.Height / float32 (max 1 sprite.Width)))
+                            | _ -> 60.0f
+
+                        [ (text, true, height) ]
+                    else
+                        TextWrap.lines 17.0f wrap_width text
+                        |> List.map(fun line -> (line, false, line_height))
+                )
 
         let header_height = 40.0f
-        let headers = if description_lines.IsEmpty then 1.0f else 2.0f
+        let headers = if description_layout.IsEmpty then 1.0f else 2.0f
         let available = max 60.0f (body.Bottom - y - header_height * headers)
 
         let wanted_difficulties = float32 beatmaps.Length * row_height
-        let wanted_description = float32 description_lines.Length * line_height
+        let wanted_description = description_layout |> List.sumBy(fun (_, _, height) -> height)
 
         let difficulties_height =
-            if description_lines.IsEmpty then
+            if description_layout.IsEmpty then
                 available
             else
                 let share =
@@ -564,10 +698,12 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                 Alignment.LEFT
             )
 
-            Text.fill(
+            Text.draw_aligned(
                 Style.font,
-                bm.version,
-                Rect.FromSize(body.Left + 90.0f, row_top, max 100.0f (rating_column - body.Left - 100.0f), 28.0f),
+                TextWrap.truncate 17.0f name_width bm.version,
+                17.0f,
+                name_column,
+                row_top + 2.0f,
                 Colors.white,
                 Alignment.LEFT
             )
@@ -620,26 +756,72 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
         y <- difficulties_area.Bottom
 
-        if not description_lines.IsEmpty then
+        if not description_layout.IsEmpty then
             header (%"beatmap_browser.details.description")
 
             let description_area =
                 Rect.FromSize(body.Left, y, text_width, max 0.0f (body.Bottom - y))
 
-            let visible_lines = max 1 (int (description_area.Height / line_height))
+            let content_height = description_layout |> List.sumBy(fun (_, _, height) -> height)
 
             description_region <- description_area
-            description_max_scroll <- max 0 (description_lines.Length - visible_lines)
-            description_scroll <- max 0 (min description_scroll description_max_scroll)
+            description_max_scroll <- max 0.0f (content_height - description_area.Height)
+            description_scroll <- max 0.0f (min description_scroll description_max_scroll)
+            description_links <- []
 
-            let mutable text_top = description_area.Top
+            let mutable item_top = description_area.Top - description_scroll
 
-            for text in
-                description_lines |> List.skip description_scroll |> List.truncate visible_lines do
-                Text.draw_aligned(Style.font, text, 17.0f, description_area.Left, text_top, Colors.white, Alignment.LEFT)
-                text_top <- text_top + line_height
+            for (text, is_image, height) in description_layout do
+                // the engine cannot clip, so only what is inside the pane gets drawn
+                if item_top + height > description_area.Top && item_top < description_area.Bottom then
+                    if is_image then
+                        let rect = Rect.FromSize(description_area.Left, item_top, wrap_width, height)
 
-            scrollbar description_area description_scroll description_lines.Length visible_lines
+                        match description_images.TryGetValue text with
+                        | true, sprite -> Render.sprite rect Color.White sprite
+                        | _ -> Render.rect rect Colors.shadow_1.O3
+                    else
+                        let mutable x = description_area.Left
+
+                        for (segment, is_link) in TextWrap.link_segments text do
+                            let width = Text.measure(Style.font, segment) * 17.0f
+
+                            if width > 0.0f then
+                                Text.draw_aligned(
+                                    Style.font,
+                                    segment,
+                                    17.0f,
+                                    x,
+                                    item_top,
+                                    (if is_link then Colors.cyan_accent else Colors.white),
+                                    Alignment.LEFT
+                                )
+
+                                if is_link then
+                                    description_links <- (Rect.FromSize(x, item_top - 2.0f, width, 22.0f), segment) :: description_links
+
+                            x <- x + width
+
+                item_top <- item_top + height
+
+            // images mean the pane has to be scrolled in pixels, not lines
+            if description_max_scroll > 0.0f then
+                let track =
+                    Rect.FromSize(description_area.Right - 5.0f, description_area.Top, 4.0f, description_area.Height)
+
+                Render.rect track Colors.shadow_1.O3
+
+                let thumb_height = max 24.0f (description_area.Height * (description_area.Height / content_height))
+                let progress = description_scroll / description_max_scroll
+
+                Render.rect
+                    (Rect.FromSize(
+                        track.Left,
+                        description_area.Top + (description_area.Height - thumb_height) * progress,
+                        4.0f,
+                        thumb_height
+                    ))
+                    Colors.grey_2.O3
 
             y <- description_area.Bottom
 

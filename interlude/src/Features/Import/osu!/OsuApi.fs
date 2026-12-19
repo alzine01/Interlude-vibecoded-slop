@@ -12,6 +12,9 @@ open Percyqaz.Data
 open Prelude
 open Prelude.Data
 
+/// Marks a line of a description that is an image url rather than text
+let description_image_marker = '\u0001'
+
 /// Extra information about a beatmapset that the search results don't carry
 type OsuBeatmapsetDetails =
     {
@@ -129,10 +132,37 @@ module private OsuJson =
                 i <- i + 1
             elif c = '>' && in_html_tag then
                 in_html_tag <- false
-                let name = tag.ToString().Trim().ToLowerInvariant()
+                let tag_text = tag.ToString().Trim()
+                let name = tag_text.ToLowerInvariant()
 
                 if name.StartsWith "br" || name.StartsWith "hr" || name.StartsWith "/p" || name.StartsWith "/div" then
                     builder.Append '\n' |> ignore
+                elif name.StartsWith "img" then
+                    // <img src="..."> - kept so the page can draw it
+                    let src_at = name.IndexOf "src="
+
+                    if src_at >= 0 then
+                        let quote_at = src_at + 4
+
+                        let quote_char =
+                            if quote_at < tag_text.Length && (tag_text.[quote_at] = '"' || tag_text.[quote_at] = '\'') then
+                                Some tag_text.[quote_at]
+                            else
+                                None
+
+                        let value_start = if quote_char.IsSome then quote_at + 1 else quote_at
+
+                        let value_end =
+                            match quote_char with
+                            | Some q -> tag_text.IndexOf(q, value_start)
+                            | None -> tag_text.IndexOf(' ', value_start)
+
+                        if value_end > value_start then
+                            let url = tag_text.Substring(value_start, value_end - value_start).Trim()
+
+                            if url <> "" then
+                                builder.Append('\n').Append(description_image_marker).Append(url).Append('\n')
+                                |> ignore
 
                 i <- i + 1
             elif in_html_tag then
@@ -148,10 +178,17 @@ module private OsuJson =
 
                     if bbcode_tags.Contains name then
                         if name = "img" && opening then
-                            // image urls are noise without the image
+                            // kept so the page can draw it
                             match text.IndexOf("[/img]", close, StringComparison.OrdinalIgnoreCase) with
                             | -1 -> i <- close + 1
-                            | index -> i <- index + 6
+                            | index ->
+                                let url = text.Substring(close + 1, index - close - 1).Trim()
+
+                                if url <> "" then
+                                    builder.Append('\n').Append(description_image_marker).Append(url).Append('\n')
+                                    |> ignore
+
+                                i <- index + 6
                         else
                             if name = "hr" then
                                 builder.Append '\n' |> ignore
@@ -274,11 +311,28 @@ module private OsuJson =
 
                 j <- j + 1
 
+        let is_image_url (line: string) : bool =
+            let lower = line.ToLowerInvariant()
+
+            lower.StartsWith "http"
+            && not (lower.Contains " ")
+            && (lower.EndsWith ".png"
+                || lower.EndsWith ".jpg"
+                || lower.EndsWith ".jpeg"
+                || lower.EndsWith ".gif"
+                || lower.EndsWith ".webp")
+
         let lines =
             output
                 .ToString()
                 .Split('\n')
             |> Array.map(fun line -> line.Trim())
+            |> Array.map(fun line ->
+                if is_image_url line then
+                    sprintf "%c%s" description_image_marker line
+                else
+                    line
+            )
             |> Array.fold
                 (fun (acc: string list) (line: string) ->
                     if line = "" && (acc.IsEmpty || acc.Head = "") then acc else line :: acc
