@@ -390,12 +390,34 @@ type private BeatmapImportCard
 
         Text.draw_aligned(Style.font, played_string, 16.0f, inner.Left, inner.Top + 92.0f, Colors.grey_1, Alignment.LEFT)
 
+        // the pack's headline numbers, like the stats EtternaOnline puts on a pack card
+        let star_range =
+            if beatmaps.Length = 0 then
+                ""
+            else
+                sprintf
+                    "%s %.2f - %.2f"
+                    Icons.STAR
+                    (beatmaps |> Array.map _.difficulty_rating |> Array.min)
+                    beatmaps.[beatmaps.Length - 1].difficulty_rating
+
+        if star_range <> "" then
+            Text.draw_aligned(
+                Style.font,
+                star_range,
+                16.0f,
+                inner.Right - 12.0f,
+                inner.Top + 92.0f,
+                Colors.grey_1,
+                Alignment.RIGHT
+            )
+
         Text.draw_aligned(
             Style.font,
             sprintf "%s %i" Icons.LAYERS beatmaps.Length,
             16.0f,
-            inner.Right - 100.0f,
-            inner.Top + 92.0f,
+            inner.Right - 12.0f,
+            inner.Top + 64.0f,
             Colors.grey_2,
             Alignment.RIGHT
         )
