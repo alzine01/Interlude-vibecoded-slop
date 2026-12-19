@@ -6,6 +6,7 @@ open Percyqaz.Flux.Windowing
 open Percyqaz.Flux.UI
 open Prelude
 open Prelude.Backbeat
+open Prelude.Data
 open Prelude.Data.Imports
 open Interlude.Web.Shared.Requests
 open Interlude.Content

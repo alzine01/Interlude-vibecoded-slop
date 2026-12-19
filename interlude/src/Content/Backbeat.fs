@@ -2,6 +2,7 @@ namespace Interlude.Content
 
 open Percyqaz.Common
 open Prelude
+open Prelude.Data
 open Prelude.Data.Imports
 open Interlude.Web.Shared.Requests
 
