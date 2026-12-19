@@ -52,6 +52,13 @@ type GameplayPage() =
         PageSetting(%"gameplay.backgrounddim", Slider.Percent(options.BackgroundDim))
             .Help(Help.Info("gameplay.backgrounddim"))
 
+    static member DarkMode() : PageSetting =
+        PageSetting(
+            %"system.darkmode",
+            Checkbox(options.DarkMode |> Setting.trigger(fun dark -> Palette.dark_mode <- dark))
+        )
+            .Help(Help.Info("system.darkmode"))
+
     static member HoldToGiveUp() : PageSetting =
         PageSetting(%"gameplay.hold_to_give_up", Checkbox options.HoldToGiveUp)
             .Help(Help.Info("gameplay.hold_to_give_up"))
@@ -103,18 +110,19 @@ type GameplayPage() =
                     GameplayPage.HitPosition().Pos(3),
                     GameplayPage.Upscroll().Pos(5),
                     GameplayPage.BackgroundDim().Pos(7),
-                    GameplayPage.HoldToGiveUp().Pos(9),
-                    GameplayPage.HideHitNotes().Pos(11),
-                    GameplayPage.OnQuitOut().Pos(13),
-                    GameplayPage.Lanecover().Pos(16),
-                    GameplayPage.Pacemaker().Pos(18),
-                    GameplayPage.Keybinds().Pos(21),
-                    GameplayPage.DanCalcEnabled().Pos(24),
-                    GameplayPage.DanCalcDebug().Pos(26).Conditional(options.DanCalcEnabled.Get)
+                    GameplayPage.DarkMode().Pos(9),
+                    GameplayPage.HoldToGiveUp().Pos(11),
+                    GameplayPage.HideHitNotes().Pos(13),
+                    GameplayPage.OnQuitOut().Pos(15),
+                    GameplayPage.Lanecover().Pos(18),
+                    GameplayPage.Pacemaker().Pos(20),
+                    GameplayPage.Keybinds().Pos(23),
+                    GameplayPage.DanCalcEnabled().Pos(26),
+                    GameplayPage.DanCalcDebug().Pos(28).Conditional(options.DanCalcEnabled.Get)
                 )
 
         let scroll =
-            TallPageContent.Create(28, settings)
+            TallPageContent.Create(30, settings)
             |> ScrollContainer
             |> _.Position(Position.Shrink(PAGE_MARGIN_X, PAGE_MARGIN_Y).SliceL(PAGE_ITEM_WIDTH))
 
