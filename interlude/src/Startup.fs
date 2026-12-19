@@ -1,0 +1,98 @@
+namespace Interlude.UI
+
+open Percyqaz.Common
+open Percyqaz.Flux.Audio
+open Percyqaz.Flux.Windowing
+open System
+open System.IO
+open Prelude
+open Prelude.Calculator.Dan
+open Interlude.Options
+open Interlude.Content
+open Interlude.Features.Gameplay
+open Interlude.Features.MainMenu
+open Interlude.Features.Mounts
+open Interlude.Features.LevelSelect
+open Interlude.Features.Multiplayer
+open Interlude.Features.Printerlude
+open Interlude.Features.Import
+open Interlude.Features.Toolbar
+open Interlude.Features.Online
+open Interlude.Features.Stats
+open Interlude.Features.Skins
+
+module Startup =
+
+    let mutable private deinit_required = false
+    let mutable private deinit_once = false
+
+    let init (instance: int) : Screen.ScreenRoot =
+        Options.init ()
+        Content.Init ()
+        let msd_path = Path.Combine(AppContext.BaseDirectory, "DanCalc", "msd.exe")
+        Msd.configure msd_path
+
+        match Msd.is_available () with
+        | true -> Logging.Info "DanCalc MSD ready (%s)" msd_path
+        | false -> Logging.Warn "DanCalc MSD unavailable (%s)" (Msd.last_failure ())
+
+        let post_init_thunk () =
+            Content.LoadData()
+            Printerlude.init instance
+            StatsSync.init()
+            SelectedChart.init()
+            Mounts.init()
+            Network.init()
+            DiscordRPC.init()
+            Interlude.Updates.check_for_updates()
+            WindowThread.on_file_drop.Add(FileDrop.handle_many)
+            deinit_required <- true
+
+        Screen.init
+            [|
+                LoadingScreen(post_init_thunk)
+                MainMenuScreen()
+                LobbyScreen()
+                LevelSelectScreen()
+            |]
+
+        Audio.change_volume(options.AudioVolume.Value, options.AudioVolume.Value)
+        Song.DownRatesChangePitch <- options.AudioPitchRatesDown.Value
+        Song.UpRatesChangePitch <- options.AudioPitchRatesUp.Value
+
+        Gameplay.watch_replay <- LevelSelect.watch_replay
+        Gameplay.continue_endless_mode <- LevelSelect.continue_endless_mode
+        Gameplay.retry <- fun () -> SelectedChart.if_loaded LevelSelect.play
+
+        SkinHotReload.init SelectSkinsPage EditNoteskin.EditNoteskinPage
+
+        Screen.ScreenRoot(Toolbar())
+
+    type ShutdownType =
+        | Normal
+        | InternalCrash
+        | ExternalCrash
+
+    let deinit (shutdown_type: ShutdownType) (show_crash_splash: unit -> unit) : unit =
+        if deinit_once then
+            ()
+        else
+            deinit_once <- true
+
+            if deinit_required then
+                Content.Deinit()
+                Options.deinit()
+                Network.deinit()
+                Printerlude.deinit()
+                DiscordRPC.deinit()
+
+            match shutdown_type with
+            | Normal -> Logging.Info("Thank you for playing")
+            | InternalCrash ->
+                show_crash_splash()
+                Logging.Shutdown()
+                Option.iter open_directory Logging.LogFile
+            | ExternalCrash ->
+                show_crash_splash()
+                Logging.Critical("The game was abnormally force-quit, but was able to shut down correctly")
+                Logging.Shutdown()

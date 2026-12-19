@@ -1,0 +1,54 @@
+name: Interlude Release Pipeline Dry-run
+
+on:
+  workflow_dispatch:
+  # for debug purposes
+
+jobs:
+  build:
+
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: true
+    
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 9.0.x
+        
+    - name: Package Interlude
+      id: package
+      run: |
+        chmod +x ./scripts/yavsrg.sh
+        ./scripts/yavsrg.sh pack_win_x64
+        ./scripts/yavsrg.sh pack_linux_x64
+        ./scripts/yavsrg.sh pack_osx_x64
+        ./scripts/yavsrg.sh pack_osx_arm64
+        echo "VERSION=v$(./scripts/yavsrg.sh version)" >> $GITHUB_OUTPUT
+        
+    - name: Upload Windows (x64) artifact
+      uses: actions/upload-artifact@v4
+      with:
+          name: Interlude-win64
+          path: ./releases/Interlude-win64.zip
+          
+    - name: Upload macOS (x64) artifact
+      uses: actions/upload-artifact@v4
+      with:
+          name: Interlude-osx-x64
+          path: ./releases/Interlude-osx-x64.zip
+          
+    - name: Upload macOS (Arm) artifact
+      uses: actions/upload-artifact@v4
+      with:
+          name: Interlude-osx-arm64
+          path: ./releases/Interlude-osx-arm64.zip
+          
+    - name: Upload Linux (x64) artifact
+      uses: actions/upload-artifact@v4
+      with:
+          name: Interlude-linux-x64
+          path: ./releases/Interlude-linux-x64.zip

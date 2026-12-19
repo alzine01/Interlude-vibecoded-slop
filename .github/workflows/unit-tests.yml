@@ -1,0 +1,34 @@
+name: Continuous integration (Pull request)
+
+on:
+  pull_request:
+    branches: [ "main" ]
+    
+permissions:
+  contents: write
+  pull-requests: write
+    
+jobs:
+  pull-request-ci-checks:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v7
+      with:
+        submodules: true
+    
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v6
+      with:
+        dotnet-version: 9.0.x
+
+    - name: Perform all CI checks
+      run: bash scripts/ci.sh
+        
+    - name: Approve PRs from Percyqaz if checks pass
+      if: github.event.pull_request.user.login == 'percyqaz'
+      run: gh pr review --approve "$PR_URL"
+      env:
+        PR_URL: ${{github.event.pull_request.html_url}}
+        GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}

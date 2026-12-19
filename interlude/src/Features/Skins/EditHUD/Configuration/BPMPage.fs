@@ -1,0 +1,13 @@
+namespace Interlude.Features.Skins.EditHUD
+
+open Percyqaz.Flux.UI
+open Prelude
+open Interlude.UI
+
+// currently unused
+type BPMPage() =
+    inherit Page()
+
+    override this.Content() : Widget = Dummy()
+
+    override this.Title = %"hud.bpm"

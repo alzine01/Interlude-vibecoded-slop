@@ -1,0 +1,12 @@
+﻿**/bin
+**/obj
+**/nupkg
+.vs
+.fake
+.fsln
+.vscode
+.idea
+worktrees
+interlude/assets
+releases
+GAME
