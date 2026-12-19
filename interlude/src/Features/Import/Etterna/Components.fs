@@ -1,184 +1,246 @@
 namespace Interlude.Features.Import.Etterna
 
+open System.Collections.Concurrent
+open System.Collections.Generic
 open Percyqaz.Common
 open Percyqaz.Flux.Graphics
 open Percyqaz.Flux.UI
 open Prelude
-open Prelude.Data.Library
 open Prelude.Data
 open Prelude.Data.Imports
 open Interlude.Content
 open Interlude.UI
 open Interlude.Features.Import
+open Interlude.Features.Import.Osu
 
-type private PackDownloadStatus =
+/// A rect's four edges - `Render.rect_edges` fills the whole rect, so each side is drawn separately
+module private CardOutline =
+
+    let draw (r: Rect) (thickness: float32) (color: Color) : unit =
+        Render.rect (Rect.FromSize(r.Left, r.Top, r.Width, thickness)) color
+        Render.rect (Rect.FromSize(r.Left, r.Bottom - thickness, r.Width, thickness)) color
+        Render.rect (Rect.FromSize(r.Left, r.Top, thickness, r.Height)) color
+        Render.rect (Rect.FromSize(r.Right - thickness, r.Top, thickness, r.Height)) color
+
+/// Cool for easy charts, hot for hard ones - same idea as the osu! star colours
+module EtternaColours =
+
+    let of_msd (msd: float) : Color =
+        if msd >= 27.0 then Colors.pink_accent
+        elif msd >= 22.0 then Colors.red_accent
+        elif msd >= 17.0 then Colors.yellow_accent
+        elif msd >= 12.0 then Colors.green_accent
+        else Colors.cyan_accent
+
+[<RequireQualifiedAccess>]
+type EtternaDownloadStatus =
     | NotDownloaded
     | Downloading
     | Installed
     | DownloadFailed
 
-type EtternaPackCard(data: EtternaOnlinePack) as this =
-    inherit
-        FrameContainer(
-            NodeType.Button(fun () ->
-                Style.click.Play()
-                this.Download()
-            ),
-            Fill = (fun () -> if this.Focused then Color.FromArgb(0xFF_8F60F6) else Color.FromArgb(0xFF_8F60F6).O2),
-            Border = (fun () -> if this.Focused then Color.White else Color.FromArgb(0xFF_8F60F6))
+/// Pack downloads, tracked and cancellable like every other import.
+/// Status is kept outside the cards so leaving and reopening the browser doesn't forget it
+module EtternaPackDownload =
+
+    let private statuses = ConcurrentDictionary<int, EtternaDownloadStatus>()
+    let private progress_values = ConcurrentDictionary<int, float32>()
+
+    let status (pack_id: int) : EtternaDownloadStatus =
+        match statuses.TryGetValue pack_id with
+        | true, s -> s
+        | _ -> EtternaDownloadStatus.NotDownloaded
+
+    let progress (pack_id: int) : float32 =
+        match progress_values.TryGetValue pack_id with
+        | true, p -> p
+        | _ -> 0.0f
+
+    let start (pack: EtternaOnlinePack) : TrackedTask =
+        let cancellation = ImportCancellation()
+        let task_tracking = TaskTracking.add pack.name
+
+        task_tracking.WithCancel(fun () -> cancellation.Cancel()) |> ignore
+
+        statuses.[pack.id] <- EtternaDownloadStatus.Downloading
+        progress_values.[pack.id] <- 0.0f
+
+        let progress_callback (p: TaskProgress) =
+            match p with
+            | Downloading percent -> progress_values.[pack.id] <- percent
+            | _ -> ()
+
+            task_tracking.Progress <- p
+
+        let task =
+            OnlineImports.download_etterna_pack(
+                pack.name,
+                pack.download,
+                Content.Library,
+                progress_callback,
+                cancellation
+            )
+
+        import_queue.Request(
+            task,
+            function
+            | Ok result ->
+                Notifications.task_feedback(
+                    Icons.DOWNLOAD,
+                    %"notification.install_pack",
+                    [
+                        pack.name
+                        result.ConvertedCharts.ToString()
+                        result.SkippedCharts.Length.ToString()
+                    ]
+                    %> "notification.install_pack.body"
+                )
+
+                Content.TriggerChartAdded(result.FirstConvertedChart)
+                progress_values.[pack.id] <- 1.0f
+                statuses.[pack.id] <- EtternaDownloadStatus.Installed
+            | Error "Cancelled" ->
+                Logging.Info "Cancelled the install of %s" pack.name
+                progress_values.[pack.id] <- 0.0f
+                statuses.[pack.id] <- EtternaDownloadStatus.NotDownloaded
+            | Error reason ->
+                Logging.Error "Error installing %s: %s" pack.name reason
+                Notifications.error(%"notification.install_pack_failed", pack.name)
+                statuses.[pack.id] <- EtternaDownloadStatus.DownloadFailed
         )
 
-    let mutable progress = 0.0f
+        task_tracking
 
-    // todo: check if a chart exists with this pack as its source
-    let mutable status = NotDownloaded
+/// Pack and song art, decoded from EtternaOnline's preview thumbnails and released with the page
+type EtternaArt() =
+
+    let sprites = Dictionary<string, Sprite>()
+    let requested = HashSet<string>()
+    let mutable disposed = false
+
+    member this.Get(key: string, tiny_thumb: string) : Sprite option =
+        match sprites.TryGetValue key with
+        | true, sprite -> Some sprite
+        | _ ->
+            if not disposed && requested.Add key then
+                async {
+                    match EtternaOnline.bitmap_from_tiny_thumb tiny_thumb with
+                    | Some bitmap ->
+                        GameThread.defer(fun () ->
+                            if disposed then
+                                bitmap.Dispose()
+                            else
+                                sprites.[key] <- Sprite.upload_one false LinearSampling (SpriteUpload.OfImage(key, bitmap))
+                        )
+                    | None -> ()
+                }
+                |> Async.Start
+
+            None
+
+    member this.Dispose() : unit =
+        disposed <- true
+
+        for sprite in sprites.Values do
+            Sprite.destroy sprite |> ignore
+
+        sprites.Clear()
+
+/// A coloured pill, used for tags and keymode/msd badges
+module private Pill =
+
+    let width (scale: float32) (text: string) : float32 = Text.measure(Style.font, text) * scale + 20.0f
+
+    let draw (bounds: Rect) (fill: Color) (outline: Color) (text: string) (text_color: Color) : unit =
+        Render.rect bounds fill
+        CardOutline.draw bounds 1.0f outline
+        Text.draw_aligned(Style.font, text, 15.0f, bounds.CenterX, bounds.Top + 5.0f, text_color, Alignment.CENTER)
+
+/// The download state of a pack, shown in the corner of its card
+module PackStatus =
+
+    let label_and_colour (pack_id: int) : string * Color =
+        match EtternaPackDownload.status pack_id with
+        | EtternaDownloadStatus.NotDownloaded -> Icons.DOWNLOAD, Colors.white
+        | EtternaDownloadStatus.Downloading ->
+            sprintf "%i%%" (int (EtternaPackDownload.progress pack_id * 100.0f)), Colors.cyan_accent
+        | EtternaDownloadStatus.Installed -> Icons.CHECK, Colors.green_accent
+        | EtternaDownloadStatus.DownloadFailed -> Icons.X, Colors.red_accent
+
+    let draw (bounds: Rect) (pack_id: int) : unit =
+        let label, colour = label_and_colour pack_id
+
+        Render.rect bounds Colors.shadow_2.O3
+
+        CardOutline.draw
+            bounds
+            1.5f
+            (match EtternaPackDownload.status pack_id with
+             | EtternaDownloadStatus.NotDownloaded -> Colors.grey_2.O2
+             | _ -> colour.O3)
+
+        Text.draw_aligned(Style.font, label, 15.0f, bounds.CenterX, bounds.CenterY - 11.0f, colour, Alignment.CENTER)
+
+/// The download button that sits in the corner of a pack card
+type PackDownloadButton(pack: EtternaOnlinePack) as this =
+    inherit StaticWidget(NodeType.Button(fun () -> this.Activate()))
 
     let mutable tracked_task: TrackedTask option = None
 
-    let download () =
-        if status = Downloading then
-            // clicking the pack again stops the download
+    member private this.Activate() : unit =
+        Style.click.Play()
+
+        match EtternaPackDownload.status pack.id with
+        | EtternaDownloadStatus.Downloading ->
             match tracked_task with
             | Some task -> task.Cancel()
             | None -> ()
-        else
-            progress <- 0.0f
+        | EtternaDownloadStatus.Installed -> ()
+        | _ -> tracked_task <- Some(EtternaPackDownload.start pack)
 
-            let cancellation = ImportCancellation()
-            let task_tracking = TaskTracking.add data.name
+    member private this.Label : string =
+        match EtternaPackDownload.status pack.id with
+        | EtternaDownloadStatus.NotDownloaded -> Icons.DOWNLOAD
+        | EtternaDownloadStatus.Downloading -> sprintf "%i%%" (int (EtternaPackDownload.progress pack.id * 100.0f))
+        | EtternaDownloadStatus.Installed -> Icons.CHECK
+        | EtternaDownloadStatus.DownloadFailed -> Icons.X
 
-            task_tracking.WithCancel(fun () -> cancellation.Cancel()) |> ignore
-            tracked_task <- Some task_tracking
+    member private this.LabelColor : Color =
+        match EtternaPackDownload.status pack.id with
+        | EtternaDownloadStatus.NotDownloaded -> Colors.white
+        | EtternaDownloadStatus.Downloading -> Colors.cyan_accent
+        | EtternaDownloadStatus.Installed -> Colors.green_accent
+        | EtternaDownloadStatus.DownloadFailed -> Colors.red_accent
 
-            let progress_callback =
-                fun p ->
-                    match p with
-                    | Data.Downloading percent -> progress <- percent
-                    | _ -> ()
+    override this.Draw() : unit =
+        let bounds = this.Bounds
 
-                    task_tracking.Progress <- p
+        Render.rect bounds (Colors.shadow_2.O3a(if this.Focused then 230 else 190))
+        CardOutline.draw bounds 1.5f (if this.Focused then !*(Palette.ACCENT) else Colors.grey_2.O2)
 
-            let task =
-                OnlineImports.download_etterna_pack(
-                    data.name,
-                    data.download,
-                    Content.Library,
-                    progress_callback,
-                    cancellation
-                )
+        Text.draw_aligned(Style.font, this.Label, 15.0f, bounds.CenterX, bounds.CenterY - 11.0f, this.LabelColor, Alignment.CENTER)
 
-            import_queue.Request(
-                task,
-                function
-                | Ok result ->
-                    Notifications.task_feedback(
-                        Icons.DOWNLOAD,
-                        %"notification.install_pack",
-                        [
-                            data.name
-                            result.ConvertedCharts.ToString()
-                            result.SkippedCharts.Length.ToString()
-                        ]
-                        %> "notification.install_pack.body"
-                    )
+    override this.OnFocus(by_mouse: bool) : unit =
+        base.OnFocus(by_mouse)
+        Style.hover.Play()
 
-                    Content.TriggerChartAdded(result.FirstConvertedChart)
-                    progress <- 1.0f
-                    status <- Installed
-                | Error "Cancelled" ->
-                    Logging.Info "Cancelled the install of %s" data.name
-                    progress <- 0.0f
-                    status <- NotDownloaded
-                | Error reason ->
-                    Logging.Error "Error installing %s: %s" data.name reason
-                    Notifications.error(%"notification.install_pack_failed", data.name)
-                    status <- DownloadFailed
+/// A pack in the browser, in the same style as the osu! import cards
+type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit -> unit) as this =
+    inherit
+        Container(
+            NodeType.Button(fun () ->
+                Style.click.Play()
+                activate()
             )
+        )
 
-            status <- Downloading
+    let skills = EtternaPack.skills pack
+    let tags = EtternaPack.tags pack
 
-    static member HEIGHT = 80.0f
+    static member HEIGHT = 170.0f
 
     override this.Init(parent: Widget) : unit =
-        this
-            .With(
-                Text(data.name).Align(Alignment.LEFT).Position(Position.SliceT(45.0f).ShrinkX(Style.PADDING * 2.0f)),
-                Text(data.size)
-                    .Align(Alignment.RIGHT)
-                    .Position(
-                        Position
-                            .SliceT(45.0f)
-                            .ShrinkR(EtternaPackCard.HEIGHT * 2.0f + Style.PADDING)
-                            .ShrinkX(Style.PADDING * 2.0f)
-                    ),
-                // todo: indicate if pack is already downloaded
-                // Text(fun () ->
-                //     if status = Installed then "Downloaded!"
-                //     elif status = DownloadFailed then "Download failed!"
-                //     else ""
-                // )
-                //     .Color(fun () ->
-                //         if status = DownloadFailed then Colors.text_red
-                //         else Colors.text_green
-                //     )
-                //     .Align(Alignment.RIGHT)
-                //     .Position(Position.SliceB(45.0f).ShrinkR(HEIGHT * 2.0f + Style.PADDING).Shrink(Style.PADDING * 2.0f, Style.PADDING)),
-                Text([ sprintf "%.2f" data.overall ] %> "etterna_pack_browser.difficulty")
-                    .Color(Colors.text_subheading)
-                    .Align(Alignment.LEFT)
-                    .Position(Position.SliceB(45.0f).Shrink(Style.PADDING * 2.0f, Style.PADDING)),
-                FrameContainer
-                    .Create(
-                        Button(
-                            (fun () ->
-                                match status with
-                                | NotDownloaded -> Icons.DOWNLOAD
-                                | Downloading -> Icons.REFRESH_CW
-                                | DownloadFailed -> Icons.X
-                                | Installed -> Icons.CHECK
-                            ),
-                            download
-                        )
-                            .TextColor(fun () ->
-                                match status with
-                                | NotDownloaded -> Colors.text
-                                | Downloading -> Colors.text_yellow_2
-                                | DownloadFailed -> Colors.text_red
-                                | Installed -> Colors.text_green
-                            )
-                            .Position(Position.Shrink(Style.PADDING * 2.0f))
-                    )
-                    .Fill(Colors.shadow_2.O2)
-                    .Border(Color.Transparent)
-                    .Position(Position.SliceR(EtternaPackCard.HEIGHT).Shrink(Style.PADDING * 2.0f)),
-                MouseListener().Button(this),
-                FrameContainer
-                    .Create(
-                        Button(
-                            Icons.EXTERNAL_LINK,
-                            fun () -> open_url(sprintf "https://etternaonline.com/packs/%i" data.id)
-                        )
-                            .Position(Position.Shrink(Style.PADDING * 2.0f))
-                    )
-                    .Fill(Colors.shadow_2.O2)
-                    .Border(Color.Transparent)
-                    .Position(
-                        Position.SliceR(EtternaPackCard.HEIGHT, EtternaPackCard.HEIGHT).Shrink(Style.PADDING * 2.0f)
-                    )
-            )
-            .AddConditional(
-                data.contains_nsfw,
-                Text(Icons.ALERT_TRIANGLE + " " + %"etterna_pack_browser.nsfw_warning")
-                    .Color(Colors.text_red)
-                    .Align(Alignment.LEFT)
-                    .Position(
-                        Position
-                            .SliceT(45.0f)
-                            .Shrink(10.0f, 5.0f)
-                            .Translate(15.0f + Text.measure(Style.font, data.name) * 45.0f * 0.6f, 0.0f)
-                    )
-            )
-
+        this.Add(MouseListener().Button(this))
         base.Init(parent)
 
     override this.OnFocus(by_mouse: bool) : unit =
@@ -188,18 +250,224 @@ type EtternaPackCard(data: EtternaOnlinePack) as this =
     override this.Draw() : unit =
         base.Draw()
 
-        if progress > 0.0f && status = Downloading then
-            Render.rect (this.Bounds.SliceL(this.Bounds.Width * progress)) Colors.white.O1
+        let bounds = this.Bounds
+        let inner = bounds.Shrink(22.0f, 16.0f)
+        let text_width = inner.Width - 120.0f
 
-    member this.Data = data
+        Render.rect bounds (!*(Palette.DARK.O1))
 
-    member private this.Download() : unit = download()
+        // the banner is a tiny jpeg blown up, which reads as a soft blurred backdrop like eo's own cards
+        match art.Get(sprintf "ETTERNA_PACK_%i" pack.id, EtternaText.t pack.bannerTinyThumb) with
+        | Some sprite -> Render.sprite bounds Color.White sprite
+        | None -> ()
 
-    static member Filter(filter: FilterPart list) : EtternaPackCard -> bool =
-        fun (c: EtternaPackCard) ->
-            List.forall
-                (function
-                | Impossible -> false
-                | String str -> c.Data.name.ToLower().Contains(str)
-                | _ -> true)
-                filter
+        // darken from the bottom so the text is readable whatever the banner looks like
+        let bands = 7
+        let band_height = bounds.Height / float32 bands
+        let intensity = if this.Focused then 130 else 170
+
+        for i in 0 .. bands - 1 do
+            Render.rect
+                (Rect.FromSize(bounds.Left, bounds.Bottom - band_height * float32 (i + 1), bounds.Width, band_height + 1.0f))
+                (Palette.shadow (max 0 (intensity - 20 * i)))
+
+        CardOutline.draw bounds 2.0f (if this.Focused then !*(Palette.ACCENT) else !*(Palette.MAIN.O1))
+
+        Text.draw_aligned(
+            Style.font,
+            TextWrap.truncate 24.0f text_width (EtternaText.t pack.name),
+            24.0f,
+            inner.Left,
+            inner.Top,
+            Colors.white,
+            Alignment.LEFT
+        )
+
+        let overall =
+            match skills |> List.tryItem 0 with
+            | Some(_, v) -> v
+            | None -> 0.0
+
+        let stats_line =
+            sprintf
+                "%s %.2f   %s %s"
+                Icons.ACTIVITY
+                overall
+                Icons.PLAY
+                (pack.play_count.ToString "N0")
+
+        Text.draw_aligned(Style.font, stats_line, 16.0f, inner.Left, inner.Top + 34.0f, Colors.grey_1, Alignment.LEFT)
+
+        if pack.song_count > 0 then
+            Text.draw_aligned(
+                Style.font,
+                sprintf "%s %i" Icons.MUSIC pack.song_count,
+                14.0f,
+                inner.Left,
+                inner.Top + 58.0f,
+                Colors.grey_2,
+                Alignment.LEFT
+            )
+
+        // tags along the bottom-left, size and download state on the right
+        let mutable x = inner.Left
+        let tag_y = inner.Bottom - 30.0f
+
+        for tag in tags |> List.truncate 4 do
+            let label = "#" + tag
+            let width = Pill.width 14.0f label
+
+            if x + width < bounds.Right - 210.0f then
+                Pill.draw
+                    (Rect.FromSize(x, tag_y, width, 24.0f))
+                    (Colors.cyan.O2)
+                    (Colors.cyan_accent.O3)
+                    label
+                    Colors.cyan_accent
+
+                x <- x + width + 8.0f
+
+        let status_label, _ = PackStatus.label_and_colour pack.id
+        let status_width = max 76.0f (Pill.width 15.0f status_label)
+
+        PackStatus.draw
+            (Rect.FromSize(bounds.Right - status_width - 18.0f, tag_y - 2.0f, status_width, 28.0f))
+            pack.id
+
+        let size = EtternaText.t pack.size
+
+        if size <> "" then
+            Text.draw_aligned(
+                Style.font,
+                size,
+                14.0f,
+                bounds.Right - 18.0f,
+                tag_y - 24.0f,
+                Colors.grey_2,
+                Alignment.RIGHT
+            )
+
+        // downloading draws a progress bar along the bottom edge
+        match EtternaPackDownload.status pack.id with
+        | EtternaDownloadStatus.Downloading ->
+            let progress = EtternaPackDownload.progress pack.id
+            let bar = bounds.SliceB(5.0f)
+            Render.rect bar Colors.shadow_2.O3
+            Render.rect (bar.SliceL(bar.Width * progress)) !*(Palette.ACCENT)
+        | EtternaDownloadStatus.Installed -> Render.rect (bounds.SliceB(5.0f)) Colors.green_accent.O3
+        | EtternaDownloadStatus.DownloadFailed -> Render.rect (bounds.SliceB(5.0f)) Colors.red_accent.O3
+        | EtternaDownloadStatus.NotDownloaded -> ()
+
+    member this.Pack = pack
+
+/// A song inside a pack, laid out like EtternaOnline's own pack listings
+type EtternaSongCard
+    (pack: EtternaOnlinePack, song: EtternaOnlineSong, art: EtternaArt, activate: unit -> unit)
+    as this =
+    inherit
+        Container(
+            NodeType.Button(fun () ->
+                Style.click.Play()
+                activate()
+            )
+        )
+
+    let keymode = EtternaSong.keymode song
+    let best_msd = EtternaSong.best_msd song
+    let length = EtternaSong.length_string song
+    let bpm = EtternaSong.bpm_string song
+    let title = EtternaText.t song.name
+    let artist = EtternaText.t song.artist
+    let author = EtternaText.t song.author
+    let art_key = sprintf "ETTERNA_SONG_%i" song.id
+
+    static member HEIGHT = 104.0f
+
+    override this.Init(parent: Widget) : unit =
+        this.Add(MouseListener().Button(this))
+        base.Init(parent)
+
+    override this.OnFocus(by_mouse: bool) : unit =
+        base.OnFocus(by_mouse)
+        Style.hover.Play()
+
+    override this.Draw() : unit =
+        base.Draw()
+
+        let bounds = this.Bounds
+        let art_width = bounds.Height * 1.6f
+        let art_bounds = Rect.FromSize(bounds.Left, bounds.Top, art_width, bounds.Height)
+        let inner = Rect.FromSize(art_bounds.Right + 16.0f, bounds.Top, bounds.Width - art_width - 32.0f, bounds.Height)
+
+        Render.rect bounds (!*(if this.Focused then Palette.MAIN.O3 else Palette.MAIN.O2))
+
+        match art.Get(art_key, EtternaText.t song.backgroundTinyThumb) with
+        | Some sprite -> Render.sprite art_bounds Color.White sprite
+        | None -> Render.rect art_bounds Colors.shadow_2.O3
+
+        CardOutline.draw bounds 2.0f (if this.Focused then !*(Palette.ACCENT) else !*(Palette.MAIN.O1))
+
+        let badge_text =
+            match best_msd with
+            | Some msd -> sprintf "%iK: %.2f" keymode msd
+            | None -> sprintf "%iK" keymode
+
+        let badge_width = Pill.width 15.0f badge_text
+        let badge = Rect.FromSize(bounds.Right - badge_width - 18.0f, bounds.Top + 16.0f, badge_width, 26.0f)
+
+        let msd_color =
+            match best_msd with
+            | Some msd -> EtternaColours.of_msd msd
+            | None -> Colors.grey_2
+
+        Pill.draw badge (Colors.shadow_2.O3) (msd_color.O3) badge_text msd_color
+
+        let text_width = inner.Width - badge_width - 30.0f
+
+        Text.draw_aligned(
+            Style.font,
+            TextWrap.truncate 20.0f text_width title,
+            20.0f,
+            inner.Left,
+            inner.Top + 12.0f,
+            Colors.white,
+            Alignment.LEFT
+        )
+
+        Text.draw_aligned(
+            Style.font,
+            TextWrap.truncate 15.0f text_width (sprintf "%s %s" %"etterna_pack_browser.card.by" artist),
+            15.0f,
+            inner.Left,
+            inner.Top + 38.0f,
+            Colors.grey_1,
+            Alignment.LEFT
+        )
+
+        if author <> "" then
+            Text.draw_aligned(
+                Style.font,
+                TextWrap.truncate 14.0f text_width (sprintf "%s %s" %"etterna_pack_browser.card.steps_by" author),
+                14.0f,
+                inner.Left,
+                inner.Top + 58.0f,
+                Colors.grey_2,
+                Alignment.LEFT
+            )
+
+        let mutable x = inner.Left
+        let stats_y = inner.Bottom - 22.0f
+
+        let stat (text: string) (color: Color) =
+            Text.draw_aligned(Style.font, text, 13.0f, x, stats_y, color, Alignment.LEFT)
+            x <- x + Text.measure(Style.font, text) * 13.0f + 18.0f
+
+        stat (sprintf "%s %s" Icons.PLAY (song.play_count.ToString "N0")) Colors.grey_2
+
+        if length <> "" then
+            stat (sprintf "%s %s" Icons.CLOCK length) Colors.grey_2
+
+        if bpm <> "" then
+            stat (sprintf "%s %s" Icons.ACTIVITY bpm) Colors.grey_2
+
+    member this.Song = song

@@ -16,7 +16,7 @@ open Interlude.Features.Import
 /// Text that has to be fitted into a fixed space, since the engine has no text reflow
 module TextWrap =
 
-    let private wrap (scale: float32) (max_width: float32) (text: string) : string list =
+    let wrap (scale: float32) (max_width: float32) (text: string) : string list =
         let words = text.Split([| ' '; '\r'; '\t' |], StringSplitOptions.RemoveEmptyEntries)
 
         if words.Length = 0 then

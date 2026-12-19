@@ -168,6 +168,7 @@
     <Compile Include="Features\Import\Etterna\ImportEtternaNoteskinPage.fs" />
     <Compile Include="Features\Import\Etterna\EtternaOnline.fs" />
     <Compile Include="Features\Import\Etterna\Components.fs" />
+    <Compile Include="Features\Import\Etterna\PackDetailsPage.fs" />
     <Compile Include="Features\Import\Etterna\PackBrowser.fs" />
     <Compile Include="Features\Import\ConfirmUnlinkedImportPage.fs" />
     <Compile Include="Features\Import\FileDrop.fs" />
