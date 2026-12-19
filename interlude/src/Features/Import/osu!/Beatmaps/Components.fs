@@ -311,22 +311,30 @@ type private BeatmapImportCard
         let inner = bounds.Shrink(24.0f, 16.0f)
         let text_width = inner.Width - 40.0f
 
-        // the cover art fills the card, dimmed with the ui's shadow colour so any art stays readable
-        Render.rect bounds Colors.shadow_2.O4
+        // the cover art fills the card, washed with the theme's shadow colour so it stays visible in both modes
+        Render.rect bounds (!*(Palette.DARK.O2))
 
         match get_art data.id with
-        | Some sprite -> Render.sprite bounds (Color.White.O4a (if this.Focused then 255 else 210)) sprite
+        | Some sprite -> Render.sprite bounds (Color.White.O4a (if this.Focused then 255 else 225)) sprite
         | None -> ()
 
-        Render.rect bounds (Colors.shadow_2.O4a (if this.Focused then 185 else 205))
-        Render.rect (bounds.SliceB(62.0f)) (Colors.shadow_2.O4a 240)
+        // a gradient from the left, where the text sits, leaving the art clear on the right
+        let bands = 8
+        let band_width = bounds.Width * 0.72f / float32 bands
+
+        for i in 0 .. bands - 1 do
+            Render.rect
+                (Rect.FromSize(bounds.Left + band_width * float32 i, bounds.Top, band_width + 1.0f, bounds.Height))
+                (Palette.shadow (max 0 (150 - 16 * i)))
+
+        Render.rect (bounds.SliceB(54.0f)) (Palette.shadow 80)
 
         Render.rect_edges
             bounds.Left
             bounds.Top
             bounds.Right
             bounds.Bottom
-            (if this.Focused then border.O4 else fill.O2)
+            (if this.Focused then !*(Palette.ACCENT) else !*(Palette.MAIN.O1))
 
         Text.draw_aligned(
             Style.font,
@@ -377,8 +385,9 @@ type private BeatmapImportCard
         let pill_width = Text.measure(Style.font, status_text) * 15.0f + 26.0f
         let pill = Rect.FromSize(inner.Left, inner.Bottom - 28.0f, pill_width, 28.0f)
 
-        Render.rect pill Colors.shadow_1.O3
-        Render.rect_edges pill.Left pill.Top pill.Right pill.Bottom border.O2
+        Render.rect pill (!*(Palette.DARK_100))
+        Render.rect pill (fill.O1)
+        Render.rect_edges pill.Left pill.Top pill.Right pill.Bottom (fill.O3)
         Text.draw_aligned(Style.font, status_text, 15.0f, pill.CenterX, pill.Top + 6.0f, border, Alignment.CENTER)
 
         let mutable x = pill.Right + 14.0f
@@ -396,8 +405,9 @@ type private BeatmapImportCard
             let popover_bounds =
                 Rect.FromSize(bounds.Right - 390.0f, bounds.Top + 14.0f, 360.0f, popover_height)
 
-            Render.rect popover_bounds Colors.shadow_2.O4
-            Render.rect_edges popover_bounds.Left popover_bounds.Top popover_bounds.Right popover_bounds.Bottom Colors.white.O1
+            Render.rect popover_bounds (!*(Palette.DARK_100))
+            Render.rect popover_bounds (fill.O1)
+            Render.rect_edges popover_bounds.Left popover_bounds.Top popover_bounds.Right popover_bounds.Bottom (!*(Palette.MAIN.O2))
 
             let mutable y = popover_bounds.Top + Style.PADDING
 
@@ -460,7 +470,7 @@ type SortingDropdown =
             .Row()
             .WrapNavigation(false)
             .With(
-                AngledButton(label + ":", toggle_dropdown, Colors.cyan.O3)
+                AngledButton(label + ":", toggle_dropdown, Palette.MAIN.O2)
                     .Hotkey(bind)
                     .Position(Position.SliceL(LABEL_AREA_SIZE)),
 
@@ -472,7 +482,7 @@ type SortingDropdown =
                             (if reverse.Value then Icons.CHEVRONS_DOWN else Icons.CHEVRONS_UP)
                     ),
                     (fun () -> reverse.Value <- not reverse.Value),
-                    Colors.cyan_shadow.O3
+                    Palette.DARK.O2
                 )
                     .LeanRight(false)
                     .Position(Position.ShrinkL(LABEL_AREA_SIZE + AngledButton.LEAN_AMOUNT)),
