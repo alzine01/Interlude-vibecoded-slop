@@ -1,54 +1,36 @@
-Dan calculator looks like this rn:
+Interlude — MinaCalc experiment
+An experimental personal fork of YAVSRG / Interlude, based on Interlude 0.7.28.9. This is not an official Interlude release.
 
-![4k](https://i.imgur.com/XRS1DGk.png)
-![7k](https://imgur.com/pYoIcqC.png)
-It supports 4k rice, ln and bad 7k rice (why stelluim is zeta--😢)
+What this fork changes
+Integrates MinaCalc v527 as a separate chart difficulty rating, displayed alongside Interlude’s native difficulty rating.
+Adds score-based MinaCalc SSR to the post-play screen.
+Adjusts the results layout to separate the native rating, MSD, SSR, Dan estimate, and combo.
+Includes source changes ported toward Interlude 0.7.28.9.
+The integration is experimental. Ratings may differ slightly from other sites or Etterna depending on chart conversion and calculation inputs. On an incomplete or failed play, SSR may be unavailable; chart MSD is a separate rating and does not depend on completing a play.
 
+Build on Windows
+This is a source repository, not a ready-to-run game package. Install the prerequisites described in the upstream build documentation, including Git, the .NET SDK, Rust/Cargo, and any required native build tools.
 
-I took that dan-calculating algorithm [Dan calculator](https://github.com/acarranzao1a-png/Dan-Overlay)
+Clone this branch and initialize its submodules:
 
-In future i will change 7k algorithm for sure and probably find better for 4k or fix that i have a lil bit
+Bash
 
-Turn on\off dan calculator in options-> gameplay and scroll down
+git clone --branch interlude-0.7.28.9-ported https://github.com/alzine01/Interlude-vibecoded-slop.git
+cd Interlude-vibecoded-slop
+git submodule update --init --recursive
+Run a development build:
 
+Bash
 
-<img src="https://github.com/YAVSRG/YAVSRG/assets/21290233/f3a88ac6-431a-46a1-9351-95266f30fe70.png" align="left" height="240">
+./scripts/yavsrg.sh run
+To package Windows x64:
 
-### What is YAVSRG?
+Bash
 
-YET ANOTHER VERTICALLY SCROLLING RHYTHM GAME is my collection of rhythm game projects full of the features and ideas I think make games of this genre fun to play.
+./scripts/yavsrg.sh pack_win_x64
+The MinaCalc bridge executable may need to be copied into releases/Interlude-win64/MinaCalc/ before distributing the package. Verify the final ZIP contains MinaCalc/interlude-minacalc-bridge.exe next to the game files.
 
-The project is centred around my custom rhythm game client, **Interlude**, and the tooling around it.
+Credits and licensing
+Interlude and the upstream YAVSRG project are created by their respective contributors. This fork retains upstream license and attribution files. MinaCalc is provided through the minacalc-rs project, which wraps Etterna’s MinaCalc calculator. See the licenses included in the source tree for applicable terms.
 
-Visit [yavsrg.net](https://www.yavsrg.net) to read more about this project and its features.
-
-<br/>
-
-<h2 align="center">🎮 Playing the game</h2>
-
-Various player guides, including a wiki, are built into the game to help you get started, especially if you're coming from another popular rhythm game client.  
-You can also [check out the wiki here](https://www.yavsrg.net/interlude/wiki) in your browser!
-
-**On Windows and Linux** - Download the latest release [from the website](https://www.yavsrg.net), extract it and play!  
-**On macOS** - Not officially supported, [but you can try building it yourself](docs/developers/BUILDING.md)
-
-Come join [the discord](https://yavsrg.net/discord) -- Send me playtesting feedback, feature requests, bug reports, etc.
-
-<h2 align="center">🤝 Contributing</h2>
-
-Interested in contributing? Please see
-- [Build instructions](docs/developers/BUILDING.md)
-- [Contribution guide](docs/developers/CONTRIBUTING.md)
-- [Codebase overview](docs/developers/codebase_overview.md)
-
-Pull requests are welcome!
-If you spot a bug, typo or other minor problem and have a quick fix, feel free to submit a PR.
-If you want to work on a feature please check with me first via [Discord](https://yavsrg.net/discord)
-
-> [!Warning]
->
-> IMPOSTOR SYNDROME DISCLAIMER
->
-> Don't know F#? Don't know how to code but want to learn? This is a hobby project largely dedicated to expanding my skills as a programmer and I would be pleased if it could do the same for you.
->
-> Ask away in the Discord, I'm often free to chat about how I or the codebase work and will happily give YOU the tools to make meaningful contributions.
+For upstream project information, issues, and documentation, visit YAVSRG/YAVSRG.
