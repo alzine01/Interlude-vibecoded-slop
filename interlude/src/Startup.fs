@@ -30,6 +30,12 @@ module Startup =
     let init (instance: int) : Screen.ScreenRoot =
         Options.init ()
         Palette.dark_mode <- options.DarkMode.Value
+
+        Logging.Info
+            "Dark mode: %b (from %s)"
+            Palette.dark_mode
+            (Path.Combine(get_game_folder "Data", "options.json"))
+
         Content.Init ()
         let msd_path = Path.Combine(AppContext.BaseDirectory, "DanCalc", "msd.exe")
         Msd.configure msd_path
