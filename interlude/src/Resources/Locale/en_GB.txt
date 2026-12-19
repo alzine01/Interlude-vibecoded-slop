@@ -1,6 +1,25 @@
 #root
 beatmap_browser=Download osu! songs
 beatmap_browser.disclaimer=(Interlude is not affiliated with osu!, these downloads are provided through unofficial APIs)
+beatmap_browser.details.comments=Comments
+beatmap_browser.details.comments_loading=Loading comments...
+beatmap_browser.details.comments_need_api=Reading comments needs a free osu! api client - set one up with the button on the right
+beatmap_browser.details.comments_unavailable=Could not load comments right now.
+beatmap_browser.details.description=Description
+beatmap_browser.details.difficulties=Difficulties
+beatmap_browser.details.download=Download
+beatmap_browser.details.download_failed=Download failed
+beatmap_browser.details.installed=Installed
+beatmap_browser.details.no_comments=No comments yet.
+beatmap_browser.details.no_description=No description provided.
+beatmap_browser.details.open=Open on osu!
+beatmap_browser.details.setup_api=osu! api setup
+beatmap_browser.api=osu! API
+beatmap_browser.api.client_id=Client ID
+beatmap_browser.api.client_secret=Client secret
+beatmap_browser.api.instructions=Comments are read from the osu! api, which needs a free oauth client. In your osu! account settings open OAuth applications, create one, then paste its id and secret below and press save. Only public read data is requested, and it is stored in Data/osu-api.json
+beatmap_browser.api.save=Save
+beatmap_browser.api.saved=Saved! Comments will load next time you open a map.
 beatmap_browser.no_results=No results :(
 beatmap_browser.sort.date=Date
 beatmap_browser.sort.difficulty=Difficulty

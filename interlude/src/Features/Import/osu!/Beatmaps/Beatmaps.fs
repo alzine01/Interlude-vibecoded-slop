@@ -62,7 +62,7 @@ type BeatmapBrowserPage() =
                 | Some search_results ->
                     for mapset in search_results do
                         if mapset.beatmaps |> Seq.exists(fun beatmap -> beatmap.cs >= 3 && beatmap.cs <= 10) then
-                            items.Add(BeatmapImportCard mapset)
+                            items.Add(BeatmapImportCard(mapset, fun () -> BeatmapDetailsPage(mapset).Show()))
 
                     if search_results.Length >= 50 then
                         when_at_bottom <- Some action_at_bottom

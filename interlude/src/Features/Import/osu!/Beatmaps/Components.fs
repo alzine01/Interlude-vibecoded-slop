@@ -10,71 +10,75 @@ open Interlude.Content
 open Interlude.UI
 open Interlude.Features.Import
 
-type private BeatmapDownloadStatus =
+type BeatmapDownloadStatus =
     | NotDownloaded
     | Downloading
     | Installed
     | DownloadFailed
 
-type private BeatmapImportCard(data: MinoBeatmapSet) as this =
+module BeatmapDownload =
+
+    /// Downloads, converts and installs a beatmapset, reporting progress and outcome
+    let start
+        (data: MinoBeatmapSet)
+        (set_status: BeatmapDownloadStatus -> unit)
+        (set_progress: float32 -> unit)
+        : unit =
+
+        set_status Downloading
+        set_progress 0.0f
+
+        let task_tracking = TaskTracking.add data.title
+
+        let progress_callback =
+            fun p ->
+                match p with
+                | Data.Downloading percent -> set_progress percent
+                | _ -> ()
+
+                task_tracking.Progress <- p
+
+        let task =
+            OnlineImports.download_osu_set(
+                sprintf "https://catboy.best/d/%in" data.id,
+                Content.Library,
+                progress_callback
+            )
+
+        import_queue.Request(
+            task,
+            function
+            | Ok result ->
+                Notifications.task_feedback(
+                    Icons.DOWNLOAD,
+                    %"notification.install_song",
+                    [
+                        data.title
+                        result.ConvertedCharts.ToString()
+                        result.SkippedCharts.Length.ToString()
+                    ]
+                    %> "notification.install_song.body"
+                )
+
+                Content.TriggerChartAdded(result.FirstConvertedChart)
+                set_progress 1.0f
+                set_status Installed
+            | Error reason ->
+                Logging.Error "Error importing %s: %s" data.title reason
+                Notifications.error(%"notification.install_song_failed", data.title)
+                set_status DownloadFailed
+        )
+
+type private BeatmapImportCard(data: MinoBeatmapSet, activate: unit -> unit) as this =
     inherit
         Container(
             NodeType.Button(fun () ->
                 Style.click.Play()
-                this.Download()
+                activate()
             )
         )
 
     static let STAT_WIDTH = 150.0f
-
-    let mutable status = NotDownloaded
-    let mutable progress = 0.0f
-
-    let download () =
-        if status = NotDownloaded || status = DownloadFailed then
-
-            let task_tracking = TaskTracking.add data.title
-
-            let progress_callback =
-                fun p ->
-                    match p with
-                    | Data.Downloading percent -> progress <- percent
-                    | _ -> ()
-
-                    task_tracking.Progress <- p
-
-            let task =
-                OnlineImports.download_osu_set(
-                    sprintf "https://catboy.best/d/%in" data.id,
-                    Content.Library,
-                    progress_callback
-                )
-
-            import_queue.Request(
-                task,
-                function
-                | Ok result ->
-                    Notifications.task_feedback(
-                        Icons.DOWNLOAD,
-                        %"notification.install_song",
-                        [
-                            data.title
-                            result.ConvertedCharts.ToString()
-                            result.SkippedCharts.Length.ToString()
-                        ]
-                        %> "notification.install_song.body"
-                    )
-
-                    Content.TriggerChartAdded(result.FirstConvertedChart)
-                    progress <- 1.0f
-                    status <- Installed
-                | Error reason ->
-                    Logging.Error "Error importing %s: %s" data.title reason
-                    Notifications.error(%"notification.install_song_failed", data.title)
-                    status <- DownloadFailed
-            )
-
-            status <- Downloading
 
     let fill, border, ranked_status =
         match data.status with
@@ -122,10 +126,6 @@ type private BeatmapImportCard(data: MinoBeatmapSet) as this =
     override this.Draw() : unit =
         base.Draw()
 
-        match status with
-        | Downloading -> Render.rect (this.Bounds.SliceL(this.Bounds.Width * progress)) Colors.white.O1
-        | _ -> ()
-
         Text.fill_b(
             Style.font,
             data.title,
@@ -149,17 +149,9 @@ type private BeatmapImportCard(data: MinoBeatmapSet) as this =
 
         Text.fill_b(
             Style.font,
-            (match status with
-             | NotDownloaded -> Icons.DOWNLOAD
-             | Downloading -> Icons.REFRESH_CW
-             | DownloadFailed -> Icons.X
-             | Installed -> Icons.CHECK),
+            Icons.CHEVRON_RIGHT,
             download_bounds.Shrink(Style.PADDING * 2.0f),
-            (match status with
-             | NotDownloaded -> if this.Focused then Colors.text_yellow_2 else Colors.text
-             | Downloading -> Colors.text_yellow_2
-             | DownloadFailed -> Colors.text_red
-             | Installed -> Colors.text_green),
+            (if this.Focused then Colors.text_yellow_2 else Colors.text),
             Alignment.CENTER
         )
 
@@ -256,7 +248,6 @@ type private BeatmapImportCard(data: MinoBeatmapSet) as this =
 
                 y <- y + 45.0f
 
-    member private this.Download() : unit = download()
 
 type SortingDropdown =
 

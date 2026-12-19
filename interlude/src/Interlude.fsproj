@@ -161,7 +161,9 @@
     <Compile Include="Features\Import\osu!\OsuSkinsListPage.fs" />
     <Compile Include="Features\Import\osu!\Replays.fs" />
     <Compile Include="Features\Import\osu!\Beatmaps\Mino.fs" />
+    <Compile Include="Features\Import\osu!\OsuApi.fs" />
     <Compile Include="Features\Import\osu!\Beatmaps\Components.fs" />
+    <Compile Include="Features\Import\osu!\Beatmaps\DetailsPage.fs" />
     <Compile Include="Features\Import\osu!\Beatmaps\Beatmaps.fs" />
     <Compile Include="Features\Import\Etterna\ImportEtternaNoteskinPage.fs" />
     <Compile Include="Features\Import\Etterna\EtternaOnline.fs" />
