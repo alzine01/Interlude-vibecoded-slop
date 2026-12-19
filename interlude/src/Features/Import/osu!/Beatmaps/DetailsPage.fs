@@ -594,18 +594,19 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                 comment_line text 16.0f Colors.grey_1 22.0f
 
         match details with
-        | Some d when d.Genre <> "" || d.Language <> "" ->
-            comment_line
-                (sprintf
-                    "%s:  %s        %s:  %s"
-                    %"beatmap_browser.details.genre"
-                    (if d.Genre = "" then "--" else d.Genre)
-                    %"beatmap_browser.details.language"
-                    (if d.Language = "" then "--" else d.Language))
-                16.0f
-                Colors.grey_1
-                26.0f
-        | _ -> ()
+        | Some d ->
+            let parts =
+                [
+                    if d.Genre <> "" then
+                        yield sprintf "%s:  %s" %"beatmap_browser.details.genre" d.Genre
+
+                    if d.Language <> "" then
+                        yield sprintf "%s:  %s" %"beatmap_browser.details.language" d.Language
+                ]
+
+            if not parts.IsEmpty then
+                comment_line (String.concat "        " parts) 16.0f Colors.grey_1 26.0f
+        | None -> ()
 
         if tags_text <> "" then
             comment_line (%"beatmap_browser.details.tags") 15.0f Colors.grey_2 24.0f

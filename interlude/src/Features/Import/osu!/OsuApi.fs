@@ -5,6 +5,7 @@ open System.IO
 open System.Net
 open System.Net.Http
 open System.Net.Http.Headers
+open System.Text
 open System.Text.Json
 open Percyqaz.Common
 open Percyqaz.Data
@@ -79,7 +80,7 @@ module private OsuJson =
 
     let int_prop (name: string) (element: JsonElement) : int = int (float_prop name element)
 
-    /// Strips the most common bbcode so a description reads as plain text
+    /// Strips the most common bbcode and html so a description reads as plain text
     let strip_bbcode (text: string) : string =
         let mutable result = text
 
@@ -90,7 +91,29 @@ module private OsuJson =
             ] do
             result <- result.Replace(tag, "")
 
-        result.Replace("\r\n", "\n").Trim()
+        // the mirror sends descriptions as html, the official api as bbcode - strip whichever we got
+        let builder = StringBuilder()
+        let mutable in_tag = false
+
+        for c in result do
+            if c = '<' then
+                in_tag <- true
+            elif c = '>' then
+                in_tag <- false
+                builder.Append ' ' |> ignore
+            elif not in_tag then
+                builder.Append c |> ignore
+
+        builder
+            .ToString()
+            .Replace("&nbsp;", " ")
+            .Replace("&amp;", "&")
+            .Replace("&quot;", "\"")
+            .Replace("&#039;", "'")
+            .Replace("&lt;", "<")
+            .Replace("&gt;", ">")
+            .Replace("\r\n", "\n")
+            .Trim()
 
 /// Cover art for a beatmapset, cached on disk one file per set
 module OsuImages =
@@ -245,7 +268,11 @@ module OsuApi =
 
             let named (name: string) : string =
                 match OsuJson.try_prop name root with
-                | Some element -> OsuJson.string_prop "name" element
+                | Some element ->
+                    match OsuJson.string_prop "name" element with
+                    // "unspecified" is osu!'s way of saying the mapper didn't pick one
+                    | value when value = "Unspecified" || value = "Any" -> ""
+                    | value -> value
                 | None -> ""
 
             let packs =
@@ -280,7 +307,7 @@ module OsuApi =
             None
 
     /// The mirror rate limits aggressively, so give it a few chances before giving up
-    let private mirror_details_json (beatmapset_id: int) : Async<string option> =
+    let private request_details (url: string) : Async<string option> =
         async {
             let mutable attempt = 0
             let mutable result = None
@@ -289,28 +316,37 @@ module OsuApi =
                 attempt <- attempt + 1
 
                 try
-                    let! response =
-                        http.GetAsync(sprintf "https://catboy.best/api/v2/beatmapsets/%i" beatmapset_id)
-                        |> Async.AwaitTask
+                    let! response = http.GetAsync url |> Async.AwaitTask
 
                     if response.StatusCode = Net.HttpStatusCode.TooManyRequests then
-                        Logging.Info "Mirror is rate limiting, retrying details for beatmapset %i" beatmapset_id
+                        Logging.Info "Mirror is rate limiting, retrying details for %s" url
                         do! Async.Sleep 3000
                     elif response.IsSuccessStatusCode then
                         let! text = response.Content.ReadAsStringAsync() |> Async.AwaitTask
-                        result <- Some text
-                    else
-                        Logging.Warn
-                            "Details request for beatmapset %i returned %O"
-                            beatmapset_id
-                            response.StatusCode
 
+                        if text.Trim() = "" then
+                            Logging.Warn "Details request for %s came back empty" url
+                            attempt <- 3
+                        else
+                            result <- Some text
+                    else
+                        Logging.Warn "Details request for %s returned %O" url response.StatusCode
                         attempt <- 3
                 with err ->
-                    Logging.Warn "Details request for beatmapset %i failed: %O" beatmapset_id err
+                    Logging.Warn "Details request for %s failed: %O" url err
                     attempt <- 3
 
             return result
+        }
+
+    let private mirror_details_json (beatmapset_id: int) : Async<string option> =
+        async {
+            // the mirror's own set route is the one that reliably answers, the osu!-shaped one is a bonus
+            let! mirrored = request_details (sprintf "https://catboy.best/api/v2/s/%i" beatmapset_id)
+
+            match mirrored with
+            | Some json -> return Some json
+            | None -> return! request_details (sprintf "https://catboy.best/api/v2/beatmapsets/%i" beatmapset_id)
         }
 
     /// Fallback that needs the oauth client, used when the mirror won't answer
