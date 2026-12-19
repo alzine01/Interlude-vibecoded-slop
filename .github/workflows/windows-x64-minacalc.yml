@@ -1,0 +1,60 @@
+name: Windows x64 release with MinaCalc
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  windows-x64:
+    runs-on: windows-latest
+    steps:
+      - name: Check out source and submodules
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+          submodules: recursive
+
+      - name: Set up .NET 9 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install LLVM/Clang for MinaCalc bridge
+        shell: pwsh
+        run: |
+          choco install llvm --no-progress -y
+          "LIBCLANG_PATH=C:\Program Files\LLVM\bin" >> $env:GITHUB_ENV
+
+      - name: Restore .NET tools
+        run: dotnet tool restore
+
+      - name: Build MinaCalc bridge
+        run: cargo build --release --manifest-path tools/minacalc-bridge/Cargo.toml
+
+      - name: Package Windows x64 game
+        shell: bash
+        run: bash scripts/yavsrg.sh pack_win_x64
+
+      - name: Add MinaCalc bridge to package and refresh ZIP
+        shell: pwsh
+        run: |
+          $package = "releases/Interlude-win64"
+          $zip = "releases/Interlude-win64.zip"
+          if (!(Test-Path "$package/Interlude.exe")) {
+            throw "Expected packaged game at $package/Interlude.exe, but it was not found."
+          }
+          New-Item -ItemType Directory -Force "$package/MinaCalc" | Out-Null
+          Copy-Item "tools/minacalc-bridge/target/release/interlude-minacalc-bridge.exe" "$package/MinaCalc/"
+          if (Test-Path $zip) { Remove-Item $zip -Force }
+          Compress-Archive -Path "$package/*" -DestinationPath $zip -Force
+
+      - name: Attach Windows x64 ZIP to release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: releases/Interlude-win64.zip
