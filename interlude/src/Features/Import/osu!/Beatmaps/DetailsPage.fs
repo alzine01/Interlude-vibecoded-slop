@@ -83,8 +83,9 @@ type OsuApiSetupPage() =
 
         page_container()
             .With(
-                instruction_widgets
-                @ [ saved_widget; client_id_widget; client_secret_widget; save_widget ]
+                [ client_id_widget; client_secret_widget; save_widget ]
+                @ instruction_widgets
+                @ [ saved_widget ]
             )
 
     override this.Title = %"beatmap_browser.api"
@@ -95,7 +96,7 @@ type private CommentsState =
     | UnavailableComments
 
 type private BeatmapDetailsView(data: MinoBeatmapSet) =
-    inherit Container(NodeType.None)
+    inherit NavigationContainer.Row()
 
     let hero_height = 250.0f
     let body_scale = 21.0f
