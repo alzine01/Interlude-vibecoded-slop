@@ -491,6 +491,12 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             if delta <> 0.0f then
                 description_scroll <- max 0.0f (min description_max_scroll (description_scroll - delta * 60.0f))
 
+        // the preview button goes back to normal when the sound has finished by itself
+        if preview_playing then
+            match preview_sound with
+            | Some sound when not sound.IsPlaying -> preview_playing <- false
+            | _ -> ()
+
         // a link in the description opens in the browser
         match description_links |> List.tryFind(fun (rect, _) -> rect.Contains(Mouse.x(), Mouse.y())) with
         | Some (_, url) when Mouse.left_clicked () -> open_url url
@@ -660,7 +666,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         let il_width = Text.measure(Style.font, "IL 00.00") * 17.0f
         let msd_width = Text.measure(Style.font, "MSD 00.0") * 17.0f
         let dan_width = Text.measure(Style.font, "10++") * 17.0f
-        let pattern_width = Text.measure(Style.font, "handstream") * 15.0f
+        let pattern_width = Text.measure(Style.font, "jacks, handstream, dense") * 15.0f
 
         let msd_column = body.Left + text_width - 14.0f
         let rating_column = msd_column - msd_width - 12.0f
