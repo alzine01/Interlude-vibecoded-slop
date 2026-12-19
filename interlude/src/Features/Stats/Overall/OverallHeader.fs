@@ -21,7 +21,7 @@ type OverallHeader() =
         let bar = this.Bounds.SliceB(40.0f).ShrinkX(20.0f).TranslateY(-20.0f)
         Render.rect (bar.Translate(10.0f, 10.0f)) Colors.black
         Render.rect bar !*Palette.DARKER
-        Render.rect (bar.SlicePercentL(float32 current_xp / float32 xp_to_next_level)) !*Palette.MAIN
+        Render.rect (bar.SlicePercentL(float32 current_xp / float32 xp_to_next_level)) !*Palette.ACCENT
 
         base.Draw()
 

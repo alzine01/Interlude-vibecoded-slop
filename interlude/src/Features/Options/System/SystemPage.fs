@@ -92,6 +92,13 @@ type SystemPage() =
             )
         )
 
+    static member DarkMode() : PageSetting =
+        PageSetting(
+            %"system.darkmode",
+            Checkbox(options.DarkMode |> Setting.trigger(fun dark -> Palette.dark_mode <- dark))
+        )
+            .Help(Help.Info("system.darkmode"))
+
     override this.Content() : Widget =
         window_mode_changed config.WindowMode.Value
 
@@ -108,6 +115,7 @@ type SystemPage() =
 
                 PageButton(%"system.audio", fun () -> AudioPage().Show()).Pos(12),
                 SystemPage.VisualOffset().Pos(14),
+                SystemPage.DarkMode().Pos(16),
 
                 SystemPage.Language().Pos(18),
                 Text(%"generic.restart_warning")

@@ -51,6 +51,13 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
 
         async {
             let msd = MinaCalcRating.calculate score_info.Rate note_data score_info.Accuracy
+
+            let fallback_msd =
+                if msd.IsNone then
+                    MinaCalcRating.calculate_overall_msd_fallback score_info.Rate note_data
+                else
+                    None
+
             GameThread.defer (fun () ->
                 match msd with
                 | Some scores ->
@@ -61,7 +68,11 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                         else
                             sprintf "SSR %.1f" scores.SsrOverall
                 | None ->
-                    msd_label <- "MSD --"
+                    msd_label <-
+                        match fallback_msd with
+                        | Some msd -> sprintf "MSD %.1f" msd
+                        | None -> "MSD --"
+
                     ssr_label <- "SSR --")
         }
         |> Async.Start

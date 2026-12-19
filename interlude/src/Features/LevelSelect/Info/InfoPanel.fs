@@ -58,6 +58,6 @@ type InfoPanel() =
 
     override this.Draw() : unit =
         let info_area = this.Bounds.SliceB(GameplayInfo.HEIGHT).TranslateY(-50.0f)
-        Render.rect (info_area.BorderT(Style.PADDING)) (!*Palette.MAIN)
+        Render.rect (info_area.BorderT(Style.PADDING)) (!*Palette.ACCENT)
         Render.rect info_area (!*Palette.DARK_100)
         base.Draw()

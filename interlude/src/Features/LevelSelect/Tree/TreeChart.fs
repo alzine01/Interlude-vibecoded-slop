@@ -170,7 +170,7 @@ type private TreeChart
 
         let color, left_ribbon_color =
             if is_multi_selected then Colors.grey_2.O2, Colors.white.O2
-            elif this.Selected then !*Palette.MAIN_100, !*Palette.LIGHT
+            elif this.Selected then !*Palette.MAIN_100, !*Palette.ACCENT
             else Colors.shadow_1.O2, Colors.grey_2.O2
 
         Render.rect bounds color

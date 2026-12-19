@@ -30,7 +30,7 @@ type SearchBox(query_text: Setting<string>, callback: string -> unit) as this =
     member private this.TextEntry: TextEntry = text_entry
 
     member val DebounceTime = 400L with get, set
-    member val TextColor: unit -> Color * Color = fun () -> !*Palette.LIGHT, !*Palette.DARKER with get, set
+    member val TextColor: unit -> Color * Color = fun () -> Palette.bright_text(), !*Palette.DARKER with get, set
     member val KeyboardAutoSelect: bool = false with get, set
 
     override this.Init(parent: Widget) : unit =

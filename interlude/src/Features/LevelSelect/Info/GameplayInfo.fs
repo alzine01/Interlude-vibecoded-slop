@@ -45,12 +45,12 @@ type GameplayInfo() =
 
         if not options.DanCalcEnabled.Value then
             async {
-                let msd = MinaCalcRating.calculate rate note_data 0.93
+                let msd = MinaCalcRating.calculate_overall_msd rate note_data
                 GameThread.defer (fun () ->
                     if generation = dan_generation then
                         msd_label <-
                             match msd with
-                            | Some scores -> sprintf "MSD %.2f" scores.Overall
+                            | Some msd -> sprintf "MSD %.2f" msd
                             | None -> "MSD --")
             }
             |> Async.Start
@@ -76,13 +76,13 @@ type GameplayInfo() =
             async {
                 let result =
                     DanCalc.analyze_cached(chart_hash, mod_fingerprint, rate, note_data, bpm, od)
-                let msd = MinaCalcRating.calculate rate note_data 0.93
+                let msd = MinaCalcRating.calculate_overall_msd rate note_data
 
                 GameThread.defer (fun () ->
                     if generation = dan_generation then
                         msd_label <-
                             match msd with
-                            | Some scores -> sprintf "MSD %.2f" scores.Overall
+                            | Some msd -> sprintf "MSD %.2f" msd
                             | None -> "MSD --"
 
                         match result with

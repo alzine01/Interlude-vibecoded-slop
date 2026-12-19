@@ -10,6 +10,13 @@ open Interlude.Content
 
 module Background =
 
+    /// In dark mode the background image is tinted down by this much, so that the dark panels
+    /// on top of it stay readable even when the current song has a very bright jacket
+    let private DARK_MODE_TINT = 0.8f
+
+    /// In dark mode the background is always at least this dim (0-255)
+    let private DARK_MODE_MIN_DIM = 130
+
     let private parallaxX = Animation.Fade(0.0f)
     let private parallaxY = Animation.Fade(0.0f)
     let private parallaxZ = Animation.Fade(40.0f)
@@ -145,7 +152,17 @@ module Background =
 
         List.iter
             (fun (bg: Sprite, fade: Animation.Fade, _) ->
-                let color = color.O4a(fade.Alpha)
+                let base_color =
+                    if Palette.dark_mode then
+                        Color.FromArgb(
+                            int(float32 color.R * DARK_MODE_TINT),
+                            int(float32 color.G * DARK_MODE_TINT),
+                            int(float32 color.B * DARK_MODE_TINT)
+                        )
+                    else
+                        color
+
+                let color = base_color.O4a(fade.Alpha)
                 let pwidth = Render.width() + parallaxZ.Value * depth
                 let pheight = Render.height() + parallaxZ.Value * depth
                 let x = -parallaxX.Value * parallaxZ.Value * depth
@@ -174,4 +191,11 @@ module Background =
 
     let draw_with_dim (bounds: Rect, color: Color, depth: float32) : unit =
         draw(bounds, color, depth)
-        Render.rect bounds (Color.Black.O4a(dim_percent.Alpha))
+
+        let dim =
+            if Palette.dark_mode then
+                max dim_percent.Alpha DARK_MODE_MIN_DIM
+            else
+                dim_percent.Alpha
+
+        Render.rect bounds (Color.Black.O4a(dim))

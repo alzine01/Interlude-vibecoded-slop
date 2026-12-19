@@ -84,6 +84,42 @@ jobs:
           Copy-Item tools/minacalc-bridge/target/release/interlude-minacalc-bridge.exe releases/Interlude-win64/MinaCalc/
           Compress-Archive -Path releases/Interlude-win64 -DestinationPath releases/Interlude-win64-MinaCalc.zip -Force
 
+      - name: Verify ZIP contents
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+
+          function Get-Entries([string] $path) {
+            $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $path))
+            try { return @($zip.Entries | ForEach-Object { $_.FullName }) }
+            finally { $zip.Dispose() }
+          }
+
+          $game = Get-Entries "releases/Interlude-win64-MinaCalc.zip"
+          $source = Get-Entries "Interlude-source-with-submodules.zip"
+
+          foreach ($entry in $game) {
+            if ($entry -match '(MinaCalc/|DanCalc/|Interlude\.exe$|launch\.sh$)') { Write-Host "game: $entry" }
+          }
+
+          $missing = @()
+          foreach ($needed in @("Interlude.exe", "DanCalc/msd.exe", "MinaCalc/interlude-minacalc-bridge.exe")) {
+            if (-not ($game | Where-Object { $_ -like "*$needed" })) { $missing += $needed }
+          }
+
+          $librariesDlls = @($source | Where-Object { $_ -match '/libraries/' -and $_ -match '\.dll$' }).Count
+          $sourceSample = (@($source | Where-Object { $_ -match '/libraries/' } | Select-Object -First 3) -join ' | ')
+
+          Write-Host "::notice title=Game ZIP ($($game.Count) entries)::MinaCalc/DanCalc entries: $(($game | Where-Object { $_ -match '(MinaCalc/|DanCalc/)' }) -join ' | ')"
+          Write-Host "::notice title=Source ZIP ($($source.Count) entries)::submodule DLLs under libraries/: $librariesDlls. Sample: $sourceSample"
+
+          if ($missing.Count -gt 0) {
+            Write-Host "::error title=Packaged game ZIP is missing files::$($missing -join ', ')"
+            throw "The packaged game ZIP is missing: $($missing -join ', ')"
+          }
+
+          Write-Host "All expected files are present in the packaged game ZIP."
+
       - name: Attach both ZIPs to GitHub Release
         if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2

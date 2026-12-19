@@ -245,7 +245,7 @@ type LevelSelectScreen() =
             (left + w, top + TOP_BAR_HEIGHT)
             Colors.shadow_2.O2
 
-        Render.rect (this.Bounds.SliceT(TOP_BAR_HEIGHT).BorderB(5.0f)) (!*Palette.MAIN)
+        Render.rect (this.Bounds.SliceT(TOP_BAR_HEIGHT).BorderB(5.0f)) (!*Palette.ACCENT)
 
         base.Draw()
 

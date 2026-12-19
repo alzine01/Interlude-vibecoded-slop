@@ -28,7 +28,7 @@ type StatsHeader(data: ProfileData) =
         let bar = this.Bounds.SlicePercentL(BAR_PC).SliceB(25.0f, 20.0f).ShrinkX(20.0f)
         Render.rect (bar.Translate(5.0f, 5.0f)) Colors.black
         Render.rect bar !*Palette.DARKER
-        Render.rect (bar.SlicePercentL(float32 current_xp / float32 xp_to_next_level)) !*Palette.MAIN
+        Render.rect (bar.SlicePercentL(float32 current_xp / float32 xp_to_next_level)) !*Palette.ACCENT
 
         base.Draw()
 

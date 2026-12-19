@@ -2,6 +2,7 @@ namespace Interlude.UI
 
 open Percyqaz.Common
 open Percyqaz.Flux.Audio
+open Percyqaz.Flux.UI
 open Percyqaz.Flux.Windowing
 open System
 open System.IO
@@ -28,6 +29,7 @@ module Startup =
 
     let init (instance: int) : Screen.ScreenRoot =
         Options.init ()
+        Palette.dark_mode <- options.DarkMode.Value
         Content.Init ()
         let msd_path = Path.Combine(AppContext.BaseDirectory, "DanCalc", "msd.exe")
         Msd.configure msd_path

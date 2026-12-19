@@ -295,6 +295,6 @@ type LobbySelectedChart(lobby: Lobby) =
             (this.Bounds.SliceT(100.0f).SliceB(30.0f))
             (if is_loaded then (!*Palette.DARKER).O4a 180 else Color.FromArgb(180, 50, 50, 50))
 
-        Render.rect (this.Bounds.SliceT(100.0f).SliceL(5.0f)) (if is_loaded then !*Palette.MAIN else Colors.white)
+        Render.rect (this.Bounds.SliceT(100.0f).SliceL(5.0f)) (if is_loaded then !*Palette.ACCENT else Colors.white)
 
         base.Draw()
