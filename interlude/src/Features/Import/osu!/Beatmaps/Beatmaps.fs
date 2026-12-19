@@ -28,6 +28,23 @@ type BeatmapStatusToggle =
         button.TextColor <- fun () -> (if active () then color else Colors.grey_2), Colors.shadow_1
         button
 
+[<RequireQualifiedAccess>]
+type private BeatmapSearchKind =
+    /// catboy, which only matches whole words - searching "hurricani" finds nothing
+    | Exact
+    /// osu.direct, which matches partial words and ranks by relevance
+    | Fuzzy
+
+type private BeatmapSearch =
+    {
+        Url: string
+        Query: string
+        Page: int
+        Kind: BeatmapSearchKind
+        /// Fetches the next page, from the same mirror
+        NextPage: unit -> unit
+    }
+
 type BeatmapBrowserPage() =
     inherit Page()
 
@@ -51,27 +68,53 @@ type BeatmapBrowserPage() =
     let mutable when_at_bottom: (unit -> unit) option = None
     let mutable loading = false
 
+    let status_string () =
+        (if statuses.Value.Contains(0) then "status=-2&status=-1&" else "")
+        + (statuses.Value |> Seq.map(sprintf "status=%i") |> String.concat "&")
+
+    let search_url (kind: BeatmapSearchKind) (query: string) (page: int) : string =
+        match kind with
+        | BeatmapSearchKind.Exact ->
+            sprintf
+                "https://catboy.best/api/v2/search?query=%s&mode=3&sort=%s:%s&limit=50&offset=%i&%s"
+                (Uri.EscapeDataString(query))
+                query_order.Value
+                (if descending_order.Value then "desc" else "asc")
+                (page * 50)
+                (status_string())
+        | BeatmapSearchKind.Fuzzy ->
+            // no sort by default, because the mirror's relevance order is exactly what you want
+            // when it's picking up a word you haven't finished typing
+            sprintf
+                "https://osu.direct/api/v2/search?query=%s&mode=3&limit=50&offset=%i&%s"
+                (Uri.EscapeDataString(query))
+                (page * 50)
+                (status_string())
+
+    /// A query the exact mirror couldn't complete, waiting to be asked of the fuzzy one
+    let mutable unanswered_query: string option = None
+
     let json_downloader =
-        { new Async.CancelQueue<string * (unit -> unit), MinoBeatmapSearch option * (unit -> unit)>() with
-            override this.Process((url, action_at_bottom)) =
+        { new Async.CancelQueue<BeatmapSearch, MinoBeatmapSearch option * BeatmapSearch>() with
+            override this.Process(request: BeatmapSearch) =
                 async {
-                    match! WebServices.download_json_async(url) with
-                    | WebResult.Ok(data: MinoBeatmapSearch) -> return Some data, action_at_bottom
+                    match! WebServices.download_json_async(request.Url) with
+                    | WebResult.Ok(data: MinoBeatmapSearch) -> return Some data, request
                     | WebResult.HttpError 429 ->
                         Logging.Error("Mino rate limit hit")
                         Threading.Thread.Sleep(60000)
-                        return None, action_at_bottom
+                        return None, request
                     | WebResult.HttpError code ->
                         Logging.Error "Mino API returned code %i" code
-                        return None, action_at_bottom
+                        return None, request
                     | WebResult.Exception err ->
-                        Logging.Error "Error getting Mino data from '%s': %O" url err
-                        return None, action_at_bottom
+                        Logging.Error "Error getting Mino data from '%s': %O" request.Url err
+                        return None, request
                 }
 
-            override this.Handle((data: MinoBeatmapSearch option, action_at_bottom)) =
+            override this.Handle((data: MinoBeatmapSearch option, request: BeatmapSearch)) =
                 match data with
-                | Some search_results ->
+                | Some search_results when search_results.Length > 0 ->
                     for mapset in search_results do
                         if mapset.beatmaps |> Seq.exists(fun beatmap -> beatmap.cs >= 3 && beatmap.cs <= 10) then
                             items.Add(
@@ -85,33 +128,33 @@ type BeatmapBrowserPage() =
                             result_count <- result_count + 1
 
                     if search_results.Length >= 50 then
-                        when_at_bottom <- Some action_at_bottom
+                        when_at_bottom <- Some request.NextPage
 
                     loading <- false
-                | None -> ()
+                | _ ->
+                    // catboy needs every word in full, so a half-typed word finds nothing there
+                    // rather than show 'no results', ask the fuzzy mirror once before giving up
+                    if request.Kind = BeatmapSearchKind.Exact && request.Page = 0 && request.Query.Trim() <> "" then
+                        unanswered_query <- Some request.Query
+                    else
+                        loading <- false
         }
 
-    let rec search (query: string) (page: int) : unit =
+    let rec search (kind: BeatmapSearchKind) (query: string) (page: int) : unit =
         loading <- true
         when_at_bottom <- None
 
-        let status_string =
-            (if statuses.Value.Contains(0) then "status=-2&status=-1&" else "")
-            + (statuses.Value |> Seq.map(sprintf "status=%i") |> String.concat "&")
-
-        let url =
-            sprintf
-                "https://catboy.best/api/v2/search?query=%s&mode=3&sort=%s:%s&limit=50&offset=%i&%s"
-                (Uri.EscapeDataString(query))
-                query_order.Value
-                (if descending_order.Value then "desc" else "asc")
-                (page * 50)
-                status_string
-
-        json_downloader.Request(url, (fun () -> search query (page + 1)))
+        json_downloader.Request(
+            { Url = search_url kind query page
+              Query = query
+              Page = page
+              Kind = kind
+              NextPage = (fun () -> search kind query (page + 1)) }
+        )
 
     let begin_search (query: string) : unit =
-        search query 0
+        unanswered_query <- None
+        search BeatmapSearchKind.Exact query 0
         items.Clear()
         result_count <- 0
 
@@ -208,6 +251,13 @@ type BeatmapBrowserPage() =
 
     override this.Update(elapsed_ms: float, moved: bool) : unit =
         json_downloader.Join()
+
+        match unanswered_query with
+        | Some query ->
+            unanswered_query <- None
+            search BeatmapSearchKind.Fuzzy query 0
+        | None -> ()
+
         base.Update(elapsed_ms, moved)
 
         if when_at_bottom.IsSome && scroll_container.PositionPercent > 0.9f then
