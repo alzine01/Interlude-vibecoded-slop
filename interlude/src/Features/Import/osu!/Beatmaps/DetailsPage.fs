@@ -19,6 +19,10 @@ type private PreviewRating =
     {
         InterludeRating: float32
         Msd: float32 option
+        /// Estimated dan, formatted like the level select shows it - with the colour of that dan
+        Dan: (string * Color) option
+        /// Detected charting patterns, e.g. "tech, jacks"
+        Patterns: string
         Bpm: float
         Tags: string
         Source: string
@@ -67,10 +71,53 @@ module private Preview =
                         | Some first -> float (MS_PER_MINUTE / first.Data.MsPerBeat)
                         | None -> 0.0
 
+                    // the dan calculator in this fork estimates the course dan, and the feature extractor
+                    // describes how the chart is written (jacks, chords, density)
+                    let dan =
+                        try
+                            let od = max 0.0 beatmap.Difficulty.OverallDifficulty
+
+                            match Prelude.Calculator.Dan.DanCalc.analyze(1.0f<rate>, notes, bpm, od) with
+                            | Some result ->
+                                Some(Prelude.Calculator.Dan.Format.format result, result.Accent)
+                            | None -> None
+                        with err ->
+                            Logging.Debug "Could not estimate the dan of %i: %O" beatmap_id err
+                            None
+
+                    let patterns =
+                        try
+                            let features =
+                                Prelude.Calculator.Dan.Features.extract(1.0f<rate>, notes, bpm)
+
+                            let chords = features.JumpRatio + features.HandRatio + features.QuadRatio
+
+                            [|
+                                if features.JackRatio > 0.15 then
+                                    yield "jacks"
+
+                                if chords > 0.45 then
+                                    yield "handstream"
+                                elif chords > 0.25 then
+                                    yield "jumps"
+
+                                if features.StreamPurity > 0.7 && chords <= 0.25 then
+                                    yield "stream"
+
+                                if features.NpsP90 > 9.0 then
+                                    yield "dense"
+                            |]
+                            |> String.concat ", "
+                        with err ->
+                            Logging.Debug "Could not analyse the patterns of %i: %O" beatmap_id err
+                            ""
+
                     Some
                         {
                             InterludeRating = rating.Overall
                             Msd = msd
+                            Dan = dan
+                            Patterns = patterns
                             Bpm = bpm
                             Tags = chart.Header.Tags |> String.concat " "
                             Source = defaultArg chart.Header.Source ""
@@ -164,7 +211,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
     // the description scrolls, so its layout is cached instead of measured every frame
     let mutable description_items: (string * bool) list = [] // text, and whether it is an image
-    let mutable description_layout: (string * bool * float32) list = [] // text, is an image, height
+    let mutable description_layout: (string * bool * float32 * float32) list = [] // text, is an image, width, height
     let mutable description_width = -1.0f
     let mutable description_images_loaded = -1
     let mutable description_scroll = 0.0f
@@ -612,12 +659,17 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         // the rating columns are measured and pulled in from the edge, so scrollbars and long names never sit on top of them
         let il_width = Text.measure(Style.font, "IL 00.00") * 17.0f
         let msd_width = Text.measure(Style.font, "MSD 00.0") * 17.0f
+        let dan_width = Text.measure(Style.font, "10++") * 17.0f
+        let pattern_width = Text.measure(Style.font, "handstream") * 15.0f
+
         let msd_column = body.Left + text_width - 14.0f
         let rating_column = msd_column - msd_width - 12.0f
+        let dan_column = rating_column - il_width - 12.0f
+        let pattern_column = dan_column - dan_width - 12.0f
         let name_column = body.Left + 90.0f
 
         let name_width =
-            max 60.0f (rating_column - il_width - 12.0f - name_column)
+            max 60.0f (pattern_column - pattern_width - 12.0f - name_column)
 
 
         // lay the description out up front so the two halves of the column can be sized to what they hold
@@ -635,16 +687,26 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                 description_items
                 |> List.collect(fun (text, is_image) ->
                     if is_image then
-                        let height =
+                        let width, height =
                             match description_images.TryGetValue text with
                             | true, sprite ->
-                                min 420.0f (max 40.0f (wrap_width * float32 sprite.Height / float32 (max 1 sprite.Width)))
-                            | _ -> 60.0f
+                                // images keep their natural size so small logos don't get blown up,
+                                // but they never exceed the pane's width or a sane height
+                                let aspect = float32 sprite.Height / float32 (max 1 sprite.Width)
+                                let mutable width = min wrap_width (float32 sprite.Width)
+                                let mutable height = width * aspect
 
-                        [ (text, true, height) ]
+                                if height > 420.0f then
+                                    width <- width * (420.0f / height)
+                                    height <- 420.0f
+
+                                width, max 24.0f height
+                            | _ -> wrap_width, 60.0f
+
+                        [ (text, true, width, height) ]
                     else
                         TextWrap.lines 17.0f wrap_width text
-                        |> List.map(fun line -> (line, false, line_height))
+                        |> List.map(fun line -> (line, false, 0.0f, line_height))
                 )
 
         let header_height = 40.0f
@@ -652,7 +714,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         let available = max 60.0f (body.Bottom - y - header_height * headers)
 
         let wanted_difficulties = float32 beatmaps.Length * row_height
-        let wanted_description = description_layout |> List.sumBy(fun (_, _, height) -> height)
+        let wanted_description = description_layout |> List.sumBy(fun (_, _, _, height) -> height)
 
         let difficulties_height =
             if description_layout.IsEmpty then
@@ -691,6 +753,23 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
 
             match Map.tryFind bm.id preview_ratings with
             | Some r ->
+                // the estimated dan, in the same colour the level select uses for it
+                match r.Dan with
+                | Some (dan, accent) ->
+                    Text.draw_aligned(Style.font, dan, 17.0f, dan_column, row_top + 2.0f, accent, Alignment.RIGHT)
+                | None -> ()
+
+                if r.Patterns <> "" then
+                    Text.draw_aligned(
+                        Style.font,
+                        TextWrap.truncate 15.0f pattern_width r.Patterns,
+                        15.0f,
+                        pattern_column,
+                        row_top + 4.0f,
+                        Colors.grey_2,
+                        Alignment.RIGHT
+                    )
+
                 Text.draw_aligned(
                     Style.font,
                     sprintf "IL %.2f" r.InterludeRating,
@@ -745,7 +824,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             let description_area =
                 Rect.FromSize(body.Left, y, text_width, max 0.0f (body.Bottom - y))
 
-            let content_height = description_layout |> List.sumBy(fun (_, _, height) -> height)
+            let content_height = description_layout |> List.sumBy(fun (_, _, _, height) -> height)
 
             description_region <- description_area
             description_max_scroll <- max 0.0f (content_height - description_area.Height)
@@ -755,11 +834,11 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             let mutable item_top = description_area.Top - description_scroll
 
             clipped description_area (fun () ->
-                for (text, is_image, height) in description_layout do
+                for (text, is_image, width, height) in description_layout do
                     // only what can be seen is drawn, the stencil mask handles the partial rows
                     if item_top + height > description_area.Top && item_top < description_area.Bottom then
                         if is_image then
-                            let rect = Rect.FromSize(description_area.Left, item_top, wrap_width, height)
+                            let rect = Rect.FromSize(description_area.Left, item_top, width, height)
 
                             match description_images.TryGetValue text with
                             | true, sprite -> Render.sprite rect Color.White sprite
