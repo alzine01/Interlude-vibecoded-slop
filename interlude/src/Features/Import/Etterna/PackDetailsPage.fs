@@ -2,7 +2,9 @@ namespace Interlude.Features.Import.Etterna
 
 open Percyqaz.Common
 open Percyqaz.Flux.Graphics
+open Percyqaz.Flux.Input
 open Percyqaz.Flux.UI
+open Percyqaz.Flux.Windowing
 open Prelude
 open Prelude.Data
 open Interlude.UI
@@ -269,7 +271,7 @@ type private SkillBars(pack: EtternaOnlinePack) =
 
             let bar = Rect.FromSize(bar_left, y + 7.0f, bar_width, 7.0f)
             Render.rect bar !*(Palette.MAIN.O1)
-            Render.rect (Rect.FromSize(bar.Left, bar.Top, bar.Width * min 1.0f (value / 35.0f), bar.Height)) (colour.O3)
+            Render.rect (Rect.FromSize(bar.Left, bar.Top, bar.Width * min 1.0f (float32 value / 35.0f), bar.Height)) (colour.O3)
 
             y <- y + 27.0f
 
