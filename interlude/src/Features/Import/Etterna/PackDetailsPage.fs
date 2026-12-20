@@ -236,12 +236,12 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
         NavigationContainer
             .Column()
             .With(
+                PackDownloadButton(pack)
+                    .Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f)),
                 banner.Position(Position.SliceT(180.0f)),
                 SongChartsPanel(pack, song)
                     .Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceL(340.0f)),
-                PackStatsPanel(pack).Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f)),
-                PackDownloadButton(pack)
-                    .Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f))
+                PackStatsPanel(pack).Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f))
             )
 
     override this.Title = EtternaText.t song.name
@@ -315,40 +315,35 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
     let download_button = PackDownloadButton(pack)
 
     override this.Content() : Widget =
+        let songs_pane =
+            NavigationContainer
+                .Column()
+                .Position(Position.ShrinkT(200.0f).ShrinkR(340.0f).ShrinkB(20.0f))
+                .With(
+                    Dummy(NodeType.Leaf),
+                    scroll_container,
+                    EmptyState(Icons.X, %"etterna_pack_browser.error")
+                        .Position(Position.ShrinkT(120.0f))
+                        .Conditional(fun () -> failed),
+                    EmptyState(Icons.MUSIC, %"etterna_pack_browser.no_songs")
+                        .Position(Position.ShrinkT(120.0f))
+                        .Conditional(fun () -> not failed && not loading && loaded_count = 0)
+                )
+
+        // the song list is the first child so the page starts with focus on it, and so the page
+        // always has something focusable (a page with nothing focusable closes itself immediately)
         NavigationContainer
             .Column()
             .With(
-                banner.Position(Position.SliceT(180.0f)),
+                songs_pane,
                 download_button.Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f)),
-                stats_panel.Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f)),
-                NavigationContainer
-                    .Column()
-                    .Position(Position.ShrinkT(200.0f).ShrinkR(340.0f).ShrinkB(20.0f))
-                    .With(
-                        Dummy(NodeType.Leaf),
-                        scroll_container,
-                        EmptyState(Icons.X, %"etterna_pack_browser.error")
-                            .Position(Position.ShrinkT(120.0f))
-                            .Conditional(fun () -> failed),
-                        EmptyState(Icons.MUSIC, %"etterna_pack_browser.no_songs")
-                            .Position(Position.ShrinkT(120.0f))
-                            .Conditional(fun () -> not failed && not loading && loaded_count = 0)
-                    )
+                banner.Position(Position.SliceT(180.0f)),
+                stats_panel.Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f))
             )
 
     override this.Init(parent: Widget) : unit =
+        base.Init(parent)
         loading <- true
         fetch_page 0
-        base.Init(parent)
-
-    override this.Focusable = song_items.Focusable
-
-    override this.Update(elapsed_ms: float, moved: bool) : unit =
-        json_downloader.Join()
-        base.Update(elapsed_ms, moved)
-
-        if when_at_bottom.IsSome && scroll_container.PositionPercent > 0.9f then
-            when_at_bottom.Value()
-            when_at_bottom <- None
 
     override this.Title = EtternaText.t pack.name

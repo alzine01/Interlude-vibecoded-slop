@@ -187,9 +187,9 @@ type BeatmapPackSongsPage(data: MinoBeatmapSet) =
         NavigationContainer
             .Column()
             .With(
-                banner.Position(Position.SliceT(180.0f)),
                 BeatmapPackDownloadButton(data)
                     .Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f)),
+                banner.Position(Position.SliceT(180.0f)),
                 PackStatsPanel(data, beatmaps)
                     .Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f)),
                 NavigationContainer

@@ -4,6 +4,7 @@ open System.Collections.Concurrent
 open System.Collections.Generic
 open Percyqaz.Common
 open Percyqaz.Flux.Graphics
+open Percyqaz.Flux.Input
 open Percyqaz.Flux.UI
 open Percyqaz.Flux.Windowing
 open Prelude
@@ -238,10 +239,37 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
     let skills = EtternaPack.skills pack
     let tags = EtternaPack.tags pack
 
+    let mutable tracked_task: TrackedTask option = None
+    // the download corner of the card, where clicks start/stop a download instead of opening the pack
+    let mutable status_area = Rect.Zero
+
     static member HEIGHT = 170.0f
 
+    member private this.Download() : unit =
+        match EtternaPackDownload.status pack.id with
+        | EtternaDownloadStatus.Downloading ->
+            match tracked_task with
+            | Some task -> task.Cancel()
+            | None -> ()
+        | EtternaDownloadStatus.Installed -> ()
+        | _ -> tracked_task <- Some(EtternaPackDownload.start pack)
+
     override this.Init(parent: Widget) : unit =
-        this.Add(MouseListener().Button(this))
+        this.Add(
+            MouseListener()
+                .FocusOnHover(this)
+                .OnLeftClick(fun () ->
+                    Style.click.Play()
+
+                    let x, y = Mouse.pos()
+
+                    if status_area.Contains(x, y) then
+                        this.Download()
+                    else
+                        activate()
+                )
+        )
+
         base.Init(parent)
 
     override this.OnFocus(by_mouse: bool) : unit =
@@ -255,22 +283,25 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
         let inner = bounds.Shrink(22.0f, 16.0f)
         let text_width = inner.Width - 120.0f
 
-        Render.rect bounds (!*(Palette.DARK.O1))
+        Render.rect bounds !*(Palette.DARK.O2)
 
-        // the banner is a tiny jpeg blown up, which reads as a soft blurred backdrop like eo's own cards
+        // the banner is a tiny jpeg blown up, so it reads as a soft backdrop - kept bright on the
+        // right where there's no text, and washed dark under the text on the left
         match art.Get(sprintf "ETTERNA_PACK_%i" pack.id, EtternaText.t pack.bannerTinyThumb) with
         | Some sprite -> Render.sprite bounds Color.White sprite
         | None -> ()
 
-        // darken from the bottom so the text is readable whatever the banner looks like
-        let bands = 7
-        let band_height = bounds.Height / float32 bands
-        let intensity = if this.Focused then 130 else 170
+        let bands = 6
+        let band_width = bounds.Width * 0.62f / float32 bands
+        let intensity = if this.Focused then 90 else 125
 
         for i in 0 .. bands - 1 do
             Render.rect
-                (Rect.FromSize(bounds.Left, bounds.Bottom - band_height * float32 (i + 1), bounds.Width, band_height + 1.0f))
-                (Palette.shadow (max 0 (intensity - 20 * i)))
+                (Rect.FromSize(bounds.Left + band_width * float32 i, bounds.Top, band_width + 1.0f, bounds.Height))
+                (Palette.shadow (max 0 (intensity - 14 * i)))
+
+        // a little extra darkness at the very bottom, for the tags and size
+        Render.rect (bounds.SliceB(64.0f)) (Palette.shadow (if this.Focused then 30 else 55))
 
         CardOutline.draw bounds 2.0f (if this.Focused then !*(Palette.ACCENT) else !*(Palette.MAIN.O1))
 
@@ -331,9 +362,8 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
         let status_label, _ = PackStatus.label_and_colour pack.id
         let status_width = max 76.0f (Pill.width 15.0f status_label)
 
-        PackStatus.draw
-            (Rect.FromSize(bounds.Right - status_width - 18.0f, tag_y - 2.0f, status_width, 28.0f))
-            pack.id
+        status_area <- Rect.FromSize(bounds.Right - status_width - 18.0f, tag_y - 2.0f, status_width, 28.0f)
+        PackStatus.draw status_area pack.id
 
         let size = EtternaText.t pack.size
 
