@@ -357,6 +357,8 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
             NavigationContainer
                 .Column()
                 .With(
+                    // navigation focuses the first child, so it has to be something focusable
+                    Dummy(NodeType.Leaf),
                     banner.Position(Position.SliceT(180.0f)),
                     SongStatsStrip(song)
                         .Position(Position.ShrinkT(192.0f).SliceT(30.0f).ShrinkL(40.0f).ShrinkR(40.0f)),
