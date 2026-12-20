@@ -187,8 +187,15 @@ type private SongChartsPanel(song: EtternaOnlineSong) =
         Section.header bounds %"etterna_pack_browser.charts"
 
         let mutable y = bounds.Top + 40.0f
+        let row_height = 26.0f
+        let fits = max 1 (int ((bounds.Bottom - y) / row_height))
 
-        for difficulty in difficulties do
+        // leave room for a "+n more" line rather than cutting a row in half
+        let shown =
+            if difficulties.Length <= fits then difficulties.Length
+            else max 1 (fits - 1)
+
+        for difficulty in difficulties |> List.take shown do
             Text.draw_aligned(
                 Style.font,
                 TextWrap.truncate 16.0f (bounds.Width - 90.0f) (sprintf "%iK %s" difficulty.keys (EtternaText.t difficulty.name)),
@@ -209,7 +216,18 @@ type private SongChartsPanel(song: EtternaOnlineSong) =
                 Alignment.RIGHT
             )
 
-            y <- y + 26.0f
+            y <- y + row_height
+
+        if shown < difficulties.Length then
+            Text.draw_aligned(
+                Style.font,
+                sprintf "+%i more" (difficulties.Length - shown),
+                14.0f,
+                bounds.Left,
+                y,
+                Colors.grey_2,
+                Alignment.LEFT
+            )
 
 /// The song's own artwork, framed
 type private SongArtworkPanel(art: EtternaArt, song: EtternaOnlineSong) =
@@ -221,8 +239,10 @@ type private SongArtworkPanel(art: EtternaArt, song: EtternaOnlineSong) =
         let bounds = this.Bounds
         Section.header bounds %"etterna_pack_browser.artwork"
 
-        let area = Rect.FromSize(bounds.Left, bounds.Top + 40.0f, bounds.Width, bounds.Height - 40.0f)
-        let width = min area.Width (area.Height * 1.82f)
+        let area =
+            Rect.FromSize(bounds.Left, bounds.Top + 40.0f, bounds.Width, max 0.0f (bounds.Height - 40.0f))
+
+        let width = max 0.0f (min area.Width (area.Height * 1.82f))
         let frame = Rect.FromSize(area.Left + (area.Width - width) * 0.5f, area.Top, width, width / 1.82f)
 
         Render.rect frame !*(Palette.MAIN.O2)
@@ -319,7 +339,7 @@ type private PackSongsTeaser(pack: EtternaOnlinePack, current: EtternaOnlineSong
     inherit StaticWidget(NodeType.None)
 
     let mutable songs: EtternaOnlineSong list = []
-    let mutable row_rects: (Rect * EtternaOnlineSong) list = []
+    let mutable failed = false
     let mutable started = false
 
     override this.Init(parent: Widget) : unit =
@@ -332,39 +352,63 @@ type private PackSongsTeaser(pack: EtternaOnlinePack, current: EtternaOnlineSong
                     let others =
                         data.data
                         |> Array.filter(fun s -> s.id <> current.id)
-                        |> Array.truncate 3
+                        |> Array.truncate 8
                         |> List.ofArray
 
                     GameThread.defer(fun () -> songs <- others)
-                | WebResult.HttpError code -> Logging.Debug "Couldn't load sibling songs: http %i" code
-                | WebResult.Exception err -> Logging.Debug "Couldn't load sibling songs: %O" err
+                | WebResult.HttpError code ->
+                    Logging.Debug "Couldn't load sibling songs of pack %i: http %i" pack.id code
+                    GameThread.defer(fun () -> failed <- true)
+                | WebResult.Exception err ->
+                    Logging.Debug "Couldn't load sibling songs of pack %i: %O" pack.id err
+                    GameThread.defer(fun () -> failed <- true)
             }
             |> Async.Start
 
         base.Init(parent)
 
     override this.Update(elapsed_ms: float, moved: bool) : unit =
-        for rect, song in row_rects do
-            if Mouse.hover rect && Mouse.left_clicked () then
+        base.Update(elapsed_ms, moved)
+
+        let bounds = this.Bounds
+        let y = bounds.Top + 40.0f
+        let row_height = 38.0f
+        let fits = max 0 (int ((bounds.Bottom - y + 4.0f) / row_height))
+
+        for song in songs |> List.take (min fits songs.Length) do
+            let index = songs |> List.findIndex (fun s -> s.id = song.id)
+            let row = Rect.FromSize(bounds.Left, y + row_height * float32 index, bounds.Width, 34.0f)
+
+            if Mouse.hover row && Mouse.left_clicked () then
                 Style.click.Play()
                 open_song song
-
-        base.Update(elapsed_ms, moved)
 
     override this.Draw() : unit =
         let bounds = this.Bounds
         Section.header (Rect.FromSize(bounds.Left, bounds.Top, bounds.Width, 30.0f)) %"etterna_pack_browser.more_from_pack"
 
-        let mutable y = bounds.Top + 40.0f
-        let mutable rects = []
+        let start_y = bounds.Top + 40.0f
+        let row_height = 38.0f
+        let fits = max 0 (int ((bounds.Bottom - start_y + 4.0f) / row_height))
 
-        for song in songs do
-            let row = Rect.FromSize(bounds.Left, y, bounds.Width, 34.0f)
+        if songs.IsEmpty then
+            if fits > 0 then
+                Text.draw_aligned(
+                    Style.font,
+                    (if failed then %"etterna_pack_browser.more_failed" else %"misc.loading"),
+                    15.0f,
+                    bounds.Left,
+                    start_y + 6.0f,
+                    Colors.grey_2,
+                    Alignment.LEFT
+                )
+        else
+            let mutable y = start_y
 
-            if row.Bottom <= bounds.Bottom + 4.0f then
-                rects <- (row, song) :: rects
+            for song in songs |> List.take (min fits songs.Length) do
+                let row = Rect.FromSize(bounds.Left, y, bounds.Width, 34.0f)
 
-                Render.rect row Colors.shadow_1.O2
+                Render.rect row (if Mouse.hover row then Colors.shadow_1.O3 else Colors.shadow_1.O2)
 
                 Text.draw_aligned(
                     Style.font,
@@ -372,7 +416,7 @@ type private PackSongsTeaser(pack: EtternaOnlinePack, current: EtternaOnlineSong
                     16.0f,
                     row.Left + 12.0f,
                     row.Top + 5.0f,
-                    Colors.grey_1,
+                    (if Mouse.hover row then Colors.white else Colors.grey_1),
                     Alignment.LEFT
                 )
 
@@ -389,9 +433,7 @@ type private PackSongsTeaser(pack: EtternaOnlinePack, current: EtternaOnlineSong
                     )
                 | None -> ()
 
-                y <- y + 38.0f
-
-        row_rects <- rects
+                y <- y + row_height
 
 /// A single song's page, laid out like the osu! details page: hero, then a body of sections
 type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: EtternaArt) =
@@ -544,44 +586,57 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
     let mutable retry_page = 0
     let mutable retry_timer = 0.0f
     let mutable retries = 0
+    // bumped on refresh so answers to an old request can't add duplicate rows
+    let mutable generation = 0
 
     let json_downloader =
-        { new Async.CancelQueue<(string * int * (unit -> unit)), (Result<EtternaOnlineSongResponse, string> * int * (unit -> unit))>() with
-            override this.Process((url, page, action_at_bottom)) =
+        { new Async.CancelQueue<
+            (string * int * int * (unit -> unit)),
+            (Result<EtternaOnlineSongResponse, string> * int * int * (unit -> unit))
+         >() with
+            override this.Process((url, page, gen, action_at_bottom)) =
                 async {
                     match! WebServices.download_json_async<EtternaOnlineSongResponse>(url) with
-                    | WebResult.Ok data -> return Ok data, page, action_at_bottom
-                    | WebResult.HttpError code -> return Error(sprintf "Http error %i" code), page, action_at_bottom
-                    | WebResult.Exception err -> return Error err.Message, page, action_at_bottom
+                    | WebResult.Ok data -> return Ok data, page, gen, action_at_bottom
+                    | WebResult.HttpError code -> return Error(sprintf "Http error %i" code), page, gen, action_at_bottom
+                    | WebResult.Exception err -> return Error err.Message, page, gen, action_at_bottom
                 }
 
-            override this.Handle((outcome, page, action_at_bottom)) =
-                loading <- false
+            override this.Handle((outcome, page, gen, action_at_bottom)) =
+                if gen <> generation then
+                    ()
+                else
+                    loading <- false
 
-                match outcome with
-                | Ok response ->
-                    for song in response.data do
-                        song_items.Add(
-                            EtternaSongCard(
-                                pack,
-                                song,
-                                art,
-                                (fun () -> EtternaSongDetailsPage(pack, song, art).Show())
+                    match outcome with
+                    | Ok response ->
+                        for song in response.data do
+                            song_items.Add(
+                                EtternaSongCard(
+                                    pack,
+                                    song,
+                                    art,
+                                    (fun () -> EtternaSongDetailsPage(pack, song, art).Show())
+                                )
                             )
-                        )
 
-                        loaded_count <- loaded_count + 1
+                            loaded_count <- loaded_count + 1
 
-                    if response.data.Length >= 50 then
-                        when_at_bottom <- Some action_at_bottom
-                | Error reason ->
-                    Logging.Error "Couldn't load the songs of pack %i (page %i): %s" pack.id page reason
-                    retry_page <- page
-                    error <- reason
+                        if response.data.Length >= 50 then
+                            when_at_bottom <- Some action_at_bottom
+                    | Error reason ->
+                        Logging.Error "Couldn't load the songs of pack %i (page %i): %s" pack.id page reason
+                        retry_page <- page
+                        error <- reason
         }
 
     let rec fetch_page (page: int) : unit =
-        json_downloader.Request(EtternaOnline.songs_url pack.id page, page, (fun () -> fetch_page (page + 1)))
+        json_downloader.Request(
+            EtternaOnline.songs_url pack.id page,
+            page,
+            generation,
+            (fun () -> fetch_page (page + 1))
+        )
 
     let load () : unit =
         if not requested then
@@ -597,6 +652,7 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
         loading <- true
         loaded_count <- 0
         when_at_bottom <- None
+        generation <- generation + 1
         song_items.Clear()
         fetch_page 0
 

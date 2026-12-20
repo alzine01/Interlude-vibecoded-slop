@@ -256,14 +256,23 @@ module EtternaImages =
         c.DefaultRequestHeaders.Add("User-Agent", "Interlude")
         c
 
+    /// A page of results asks for a dozen or more images at once, which is how the API ends up
+    /// rate limiting us - so only a few downloads are allowed to be in flight at a time
+    let private download_slots = new System.Threading.SemaphoreSlim(4, 4)
+
     let private download (url: string) : Async<byte[] option> =
         async {
+            do! download_slots.WaitAsync() |> Async.AwaitTask
+
             try
-                let! bytes = client.GetByteArrayAsync url |> Async.AwaitTask
-                return Some bytes
-            with err ->
-                Percyqaz.Common.Logging.Error "Couldn't fetch artwork from %s: %O" url err
-                return None
+                try
+                    let! bytes = client.GetByteArrayAsync url |> Async.AwaitTask
+                    return Some bytes
+                with err ->
+                    Percyqaz.Common.Logging.Error "Couldn't fetch artwork from %s: %O" url err
+                    return None
+            finally
+                download_slots.Release() |> ignore
         }
 
     let webp_to_bitmap (bytes: byte[]) : Bitmap option =
