@@ -18,7 +18,7 @@ type private BannerView
         let bounds = this.Bounds
         let inner = bounds.Shrink(28.0f, 20.0f)
 
-        Render.rect bounds (!*(Palette.DARK.O1))
+        Render.rect bounds !*(Palette.DARK.O2)
 
         match art.Get(art_key, tiny_thumb) with
         | Some sprite -> Render.sprite bounds Color.White sprite
@@ -80,7 +80,7 @@ type private PackStatsPanel(pack: EtternaOnlinePack) =
         let bounds = this.Bounds
         let inner = bounds.Shrink(18.0f, 16.0f)
 
-        Render.rect bounds (!*(Palette.MAIN.O2))
+        Render.rect bounds !*(Palette.MAIN.O3)
         Render.rect (bounds.SliceT(3.0f)) !*(Palette.ACCENT)
 
         let mutable y = inner.Top
@@ -98,7 +98,17 @@ type private PackStatsPanel(pack: EtternaOnlinePack) =
 
         if tags.Length > 0 then
             y <- y + 6.0f
-            Text.draw_aligned(Style.font, %"etterna_pack_browser.tags", 15.0f, inner.Left, y, Colors.grey_2, Alignment.LEFT)
+
+            Text.draw_aligned(
+                Style.font,
+                %"etterna_pack_browser.tags",
+                15.0f,
+                inner.Left,
+                y,
+                Colors.grey_2,
+                Alignment.LEFT
+            )
+
             y <- y + 24.0f
 
             for line in
@@ -117,10 +127,18 @@ type private SongChartsPanel(pack: EtternaOnlinePack, song: EtternaOnlineSong) =
         let bounds = this.Bounds
         let inner = bounds.Shrink(18.0f, 16.0f)
 
-        Render.rect bounds (!*(Palette.MAIN.O2))
+        Render.rect bounds !*(Palette.MAIN.O3)
         Render.rect (bounds.SliceT(3.0f)) !*(Palette.ACCENT)
 
-        Text.draw_aligned(Style.font, %"etterna_pack_browser.charts", 15.0f, inner.Left, inner.Top, Colors.grey_2, Alignment.LEFT)
+        Text.draw_aligned(
+            Style.font,
+            %"etterna_pack_browser.charts",
+            15.0f,
+            inner.Left,
+            inner.Top,
+            Colors.grey_2,
+            Alignment.LEFT
+        )
 
         let mutable y = inner.Top + 30.0f
 
@@ -162,7 +180,16 @@ type private SongChartsPanel(pack: EtternaOnlinePack, song: EtternaOnlineSong) =
 
         y <- max y (inner.Bottom - 120.0f) + 10.0f
 
-        Text.draw_aligned(Style.font, %"etterna_pack_browser.pack_skills", 15.0f, inner.Left, y, Colors.grey_2, Alignment.LEFT)
+        Text.draw_aligned(
+            Style.font,
+            %"etterna_pack_browser.pack_skills",
+            15.0f,
+            inner.Left,
+            y,
+            Colors.grey_2,
+            Alignment.LEFT
+        )
+
         y <- y + 26.0f
 
         // etternaonline only rates skills per pack, so the song page borrows its pack's numbers
@@ -233,16 +260,18 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
                 sprintf "%s %s" %"etterna_pack_browser.appears_in" (EtternaText.t pack.name)
             )
 
-        NavigationContainer
-            .Column()
-            .With(
-                PackDownloadButton(pack)
-                    .Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f)),
-                banner.Position(Position.SliceT(180.0f)),
-                SongChartsPanel(pack, song)
-                    .Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceL(340.0f)),
-                PackStatsPanel(pack).Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f))
-            )
+        EtternaPageBackdrop(
+            NavigationContainer
+                .Column()
+                .With(
+                    PackDownloadButton(pack)
+                        .Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f)),
+                    banner.Position(Position.SliceT(180.0f)),
+                    SongChartsPanel(pack, song)
+                        .Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceL(340.0f)),
+                    PackStatsPanel(pack).Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f))
+                )
+        )
 
     override this.Title = EtternaText.t song.name
 
@@ -256,22 +285,26 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
     let scroll_container = ScrollContainer(song_items, Margin = Style.PADDING)
 
     let mutable loading = true
-    let mutable failed = false
+    let mutable error = ""
     let mutable loaded_count = 0
     let mutable when_at_bottom: (unit -> unit) option = None
+    let mutable requested = false
 
     let json_downloader =
-        { new Async.CancelQueue<string * (unit -> unit), EtternaOnlineSongResponse option * (unit -> unit)>() with
+        { new Async.CancelQueue<(string * (unit -> unit)), (Result<EtternaOnlineSongResponse, string> * (unit -> unit))>() with
             override this.Process((url, action_at_bottom)) =
                 async {
                     match! WebServices.download_json_async<EtternaOnlineSongResponse>(url) with
-                    | WebResult.Ok data -> return Some data, action_at_bottom
-                    | _ -> return None, action_at_bottom
+                    | WebResult.Ok data -> return Ok data, action_at_bottom
+                    | WebResult.HttpError code -> return Error(sprintf "Http error %i" code), action_at_bottom
+                    | WebResult.Exception err -> return Error err.Message, action_at_bottom
                 }
 
-            override this.Handle((data: EtternaOnlineSongResponse option, action_at_bottom)) =
-                match data with
-                | Some response ->
+            override this.Handle((outcome, action_at_bottom)) =
+                loading <- false
+
+                match outcome with
+                | Ok response ->
                     for song in response.data do
                         song_items.Add(
                             EtternaSongCard(
@@ -286,64 +319,60 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
 
                     if response.data.Length >= 50 then
                         when_at_bottom <- Some action_at_bottom
-
-                    loading <- false
-                | None ->
-                    failed <- true
-                    loading <- false
+                | Error reason ->
+                    Logging.Error "Couldn't load the songs of pack %i: %s" pack.id reason
+                    error <- reason
         }
 
     let rec fetch_page (page: int) : unit =
-        json_downloader.Request(
-            EtternaOnline.songs_url pack.id page,
-            (fun () -> fetch_page (page + 1))
-        )
+        json_downloader.Request(EtternaOnline.songs_url pack.id page, (fun () -> fetch_page (page + 1)))
 
-    let banner =
-        BannerView(
-            art,
-            sprintf "ETTERNA_PACK_%i" pack.id,
-            EtternaText.t pack.bannerTinyThumb,
-            EtternaText.t pack.name,
-            sprintf "%s %s   •   %s %i" Icons.MUSIC (%"etterna_pack_browser.songs") Icons.PLAY pack.play_count,
-            sprintf "%s %s   •   %s %.2f" Icons.LAYERS (EtternaText.t pack.size) Icons.ACTIVITY pack.overall,
-            EtternaPack.tags pack |> List.map (fun t -> "#" + t) |> String.concat "  "
-        )
-
-    let stats_panel = PackStatsPanel(pack)
-
-    let download_button = PackDownloadButton(pack)
+    let load () : unit =
+        if not requested then
+            requested <- true
+            loading <- true
+            fetch_page 0
 
     override this.Content() : Widget =
-        let songs_pane =
-            NavigationContainer
-                .Column()
-                .Position(Position.ShrinkT(200.0f).ShrinkR(340.0f).ShrinkB(20.0f))
-                .With(
-                    Dummy(NodeType.Leaf),
-                    scroll_container,
-                    EmptyState(Icons.X, %"etterna_pack_browser.error")
-                        .Position(Position.ShrinkT(120.0f))
-                        .Conditional(fun () -> failed),
-                    EmptyState(Icons.MUSIC, %"etterna_pack_browser.no_songs")
-                        .Position(Position.ShrinkT(120.0f))
-                        .Conditional(fun () -> not failed && not loading && loaded_count = 0)
-                )
+        load ()
 
-        // the song list is the first child so the page starts with focus on it, and so the page
-        // always has something focusable (a page with nothing focusable closes itself immediately)
-        NavigationContainer
-            .Column()
-            .With(
-                songs_pane,
-                download_button.Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f)),
-                banner.Position(Position.SliceT(180.0f)),
-                stats_panel.Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f))
+        let banner =
+            BannerView(
+                art,
+                sprintf "ETTERNA_PACK_%i" pack.id,
+                EtternaText.t pack.bannerTinyThumb,
+                EtternaText.t pack.name,
+                sprintf "%s %s   •   %s %i" Icons.MUSIC (%"etterna_pack_browser.songs") Icons.PLAY pack.play_count,
+                sprintf "%s %s   •   %s %.2f" Icons.LAYERS (EtternaText.t pack.size) Icons.ACTIVITY pack.overall,
+                EtternaPack.tags pack |> List.map (fun t -> "#" + t) |> String.concat "  "
             )
 
-    override this.Init(parent: Widget) : unit =
-        base.Init(parent)
-        loading <- true
-        fetch_page 0
+        EtternaPageBackdrop(
+            NavigationContainer
+                .Column()
+                .With(
+                    Dummy(NodeType.Leaf),
+                    scroll_container.Position(Position.ShrinkT(200.0f).ShrinkR(340.0f).ShrinkB(20.0f)),
+                    PackDownloadButton(pack)
+                        .Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f)),
+                    banner.Position(Position.SliceT(180.0f)),
+                    PackStatsPanel(pack).Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f)),
+                    EmptyState(Icons.X, sprintf "%s (%s)" %"etterna_pack_browser.error" error)
+                        .Position(Position.ShrinkT(200.0f).SliceT(120.0f))
+                        .Conditional(fun () -> error <> ""),
+                    EmptyState(Icons.MUSIC, %"etterna_pack_browser.no_songs")
+                        .Position(Position.ShrinkT(200.0f).SliceT(120.0f))
+                        .Conditional(fun () -> error = "" && not loading && loaded_count = 0),
+                    LoadingIndicator.Border(fun () -> loading)
+                )
+        )
 
     override this.Title = EtternaText.t pack.name
+
+    override this.Update(elapsed_ms: float, moved: bool) : unit =
+        json_downloader.Join()
+        base.Update(elapsed_ms, moved)
+
+        if when_at_bottom.IsSome && scroll_container.PositionPercent > 0.9f then
+            when_at_bottom.Value()
+            when_at_bottom <- None

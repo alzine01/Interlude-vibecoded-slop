@@ -183,9 +183,20 @@ module PackStatus =
 
         Text.draw_aligned(Style.font, label, 15.0f, bounds.CenterX, bounds.CenterY - 11.0f, colour, Alignment.CENTER)
 
+/// A dark wash behind a page's content, so the page reads clearly over the menu behind it
+type EtternaPageBackdrop(child: Widget) as this =
+    inherit Container(NodeType.Container(fun _ -> Some(child :> ISelection)))
+
+    do this.Add(child)
+
+    override this.Draw() : unit =
+        Render.rect this.Bounds (Colors.shadow_2.O2)
+        Render.rect this.Bounds !*(Palette.DARK.O2)
+        base.Draw()
+
 /// The download button that sits in the corner of a pack card
 type PackDownloadButton(pack: EtternaOnlinePack) as this =
-    inherit StaticWidget(NodeType.Button(fun () -> this.Activate()))
+    inherit Container(NodeType.Button(fun () -> this.Activate()))
 
     let mutable tracked_task: TrackedTask option = None
 
@@ -200,31 +211,36 @@ type PackDownloadButton(pack: EtternaOnlinePack) as this =
         | EtternaDownloadStatus.Installed -> ()
         | _ -> tracked_task <- Some(EtternaPackDownload.start pack)
 
-    member private this.Label : string =
-        match EtternaPackDownload.status pack.id with
-        | EtternaDownloadStatus.NotDownloaded -> Icons.DOWNLOAD
-        | EtternaDownloadStatus.Downloading -> sprintf "%i%%" (int (EtternaPackDownload.progress pack.id * 100.0f))
-        | EtternaDownloadStatus.Installed -> Icons.CHECK
-        | EtternaDownloadStatus.DownloadFailed -> Icons.X
-
-    member private this.LabelColor : Color =
-        match EtternaPackDownload.status pack.id with
-        | EtternaDownloadStatus.NotDownloaded -> Colors.white
-        | EtternaDownloadStatus.Downloading -> Colors.cyan_accent
-        | EtternaDownloadStatus.Installed -> Colors.green_accent
-        | EtternaDownloadStatus.DownloadFailed -> Colors.red_accent
-
-    override this.Draw() : unit =
-        let bounds = this.Bounds
-
-        Render.rect bounds (Colors.shadow_2.O3a(if this.Focused then 230 else 190))
-        CardOutline.draw bounds 1.5f (if this.Focused then !*(Palette.ACCENT) else Colors.grey_2.O2)
-
-        Text.draw_aligned(Style.font, this.Label, 15.0f, bounds.CenterX, bounds.CenterY - 11.0f, this.LabelColor, Alignment.CENTER)
+    override this.Init(parent: Widget) : unit =
+        this.Add(MouseListener().Button(this))
+        base.Init(parent)
 
     override this.OnFocus(by_mouse: bool) : unit =
         base.OnFocus(by_mouse)
         Style.hover.Play()
+
+    override this.Draw() : unit =
+        base.Draw()
+
+        let bounds = this.Bounds
+        let label, colour = PackStatus.label_and_colour pack.id
+
+        Render.rect bounds (Colors.shadow_2.O3a(if this.Focused then 230 else 190))
+
+        CardOutline.draw
+            bounds
+            1.5f
+            (if this.Focused then !*(Palette.ACCENT) else Colors.grey_2.O2)
+
+        Text.draw_aligned(Style.font, label, 15.0f, bounds.CenterX, bounds.CenterY - 11.0f, colour, Alignment.CENTER)
+
+        match EtternaPackDownload.status pack.id with
+        | EtternaDownloadStatus.Downloading ->
+            let progress = EtternaPackDownload.progress pack.id
+            let bar = bounds.SliceB(4.0f)
+            Render.rect bar Colors.shadow_2.O3
+            Render.rect (bar.SliceL(bar.Width * progress)) !*(Palette.ACCENT)
+        | _ -> ()
 
 /// A pack in the browser, in the same style as the osu! import cards
 type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit -> unit) =

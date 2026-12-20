@@ -163,46 +163,41 @@ type BeatmapPackSongsPage(data: MinoBeatmapSet) =
 
     let scroll_container = ScrollContainer(rows, Margin = Style.PADDING)
 
-    override this.Focusable = rows.Focusable
-
     override this.Content() : Widget =
         let banner =
             PackBanner(
                 data,
                 thumbnails.GetCard,
-                sprintf "%s %.2f   •   %s %s" Icons.STAR (if beatmaps.Length = 0 then 0.0 else beatmaps.[beatmaps.Length - 1].difficulty_rating) Icons.PLAY (data.play_count.ToString "N0"),
+                sprintf
+                    "%s %.2f   •   %s %s"
+                    Icons.STAR
+                    (if beatmaps.Length = 0 then 0.0 else beatmaps.[beatmaps.Length - 1].difficulty_rating)
+                    Icons.PLAY
+                    (data.play_count.ToString "N0"),
                 keymodes_string
             )
 
         for beatmap in beatmaps do
             rows.Add(
-                BeatmapDifficultyRow(
-                    data,
-                    beatmap,
-                    (fun () -> BeatmapDetailsPage(data).Show()),
-                    thumbnails.GetCard
-                )
+                BeatmapDifficultyRow(data, beatmap, (fun () -> BeatmapDetailsPage(data).Show()), thumbnails.GetCard)
             )
 
-        NavigationContainer
-            .Column()
-            .With(
-                BeatmapPackDownloadButton(data)
-                    .Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f)),
-                banner.Position(Position.SliceT(180.0f)),
-                PackStatsPanel(data, beatmaps)
-                    .Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f)),
-                NavigationContainer
-                    .Column()
-                    .Position(Position.ShrinkT(200.0f).ShrinkR(340.0f).ShrinkB(20.0f))
-                    .With(
-                        Dummy(NodeType.Leaf),
-                        scroll_container,
-                        EmptyState(Icons.MUSIC, %"beatmap_browser.pack.empty")
-                            .Position(Position.ShrinkT(120.0f))
-                            .Conditional(fun () -> beatmaps.Length = 0)
-                    )
-            )
+        PageBackdrop(
+            NavigationContainer
+                .Column()
+                .With(
+                    Dummy(NodeType.Leaf),
+                    scroll_container.Position(Position.ShrinkT(200.0f).ShrinkR(340.0f).ShrinkB(20.0f)),
+                    BeatmapPackDownloadButton(data)
+                        .Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f)),
+                    banner.Position(Position.SliceT(180.0f)),
+                    PackStatsPanel(data, beatmaps)
+                        .Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f)),
+                    EmptyState(Icons.MUSIC, %"beatmap_browser.pack.empty")
+                        .Position(Position.ShrinkT(200.0f).SliceT(120.0f))
+                        .Conditional(fun () -> beatmaps.Length = 0)
+                )
+        )
 
     override this.Init(parent: Widget) : unit =
         this.OnClose(fun () -> thumbnails.Dispose())

@@ -521,9 +521,20 @@ module BeatmapDownloadTracker =
             (fun status -> statuses.[data.id] <- status)
             (fun progress -> progress_values.[data.id] <- progress)
 
+/// A dark wash behind a page's content, so the page reads clearly over the menu behind it
+type PageBackdrop(child: Widget) as this =
+    inherit Container(NodeType.Container(fun _ -> Some(child :> ISelection)))
+
+    do this.Add(child)
+
+    override this.Draw() : unit =
+        Render.rect this.Bounds (Colors.shadow_2.O2)
+        Render.rect this.Bounds !*(Palette.DARK.O2)
+        base.Draw()
+
 /// The download button on a pack page - the same behaviour as the button on the osu! details page
 type BeatmapPackDownloadButton(data: MinoBeatmapSet) as this =
-    inherit StaticWidget(NodeType.Button(fun () -> this.Activate()))
+    inherit Container(NodeType.Button(fun () -> this.Activate()))
 
     let mutable tracked_task: TrackedTask option = None
 
@@ -552,7 +563,13 @@ type BeatmapPackDownloadButton(data: MinoBeatmapSet) as this =
         | Installed -> Colors.green_accent
         | DownloadFailed -> Colors.red_accent
 
+    override this.Init(parent: Widget) : unit =
+        this.Add(MouseListener().Button(this))
+        base.Init(parent)
+
     override this.Draw() : unit =
+        base.Draw()
+
         let bounds = this.Bounds
 
         Render.rect bounds (Colors.shadow_2.O3a(if this.Focused then 230 else 190))
