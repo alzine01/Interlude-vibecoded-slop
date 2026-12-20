@@ -89,10 +89,8 @@ type SoundEffect =
             let channel = this.AcquireChannel()
 
             if channel <> 0 then
-                Bass
-                    .ChannelSetAttribute(channel, ChannelAttribute.Volume, volume * 2.0 * this.Level)
-                    .LogBassError()
-
+                let level = volume * 2.0 * this.Level
+                Bass.ChannelSetAttribute(channel, ChannelAttribute.Volume, level).LogBassError()
                 Bass.ChannelPlay(channel, true).LogBassError()
 
     member this.Play() : unit = this.Play(1.0)
