@@ -473,20 +473,21 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
                     Dummy(NodeType.Leaf),
                     banner.Position(Position.SliceT(170.0f)),
                     SongStatsStrip(song)
-                        .Position(Position.ShrinkT(182.0f).SliceT(30.0f).ShrinkL(40.0f).ShrinkR(470.0f)),
+                        .Position(Position.ShrinkT(182.0f).SliceT(30.0f).ShrinkL(60.0f).ShrinkR(500.0f)),
                     SongChartsPanel(song)
-                        .Position(Position.ShrinkT(226.0f).ShrinkL(40.0f).ShrinkR(470.0f).SliceT(150.0f)),
+                        .Position(Position.ShrinkT(226.0f).ShrinkL(60.0f).ShrinkR(500.0f).SliceT(130.0f)),
                     SongArtworkPanel(art, song)
-                        .Position(Position.ShrinkT(384.0f).ShrinkL(40.0f).ShrinkR(470.0f).SliceT(236.0f)),
+                        .Position(Position.ShrinkT(364.0f).ShrinkL(60.0f).ShrinkR(500.0f).SliceT(270.0f)),
                     PackSongsTeaser(pack, song, open_song)
-                        .Position(Position.ShrinkT(628.0f).ShrinkB(80.0f).ShrinkL(40.0f).ShrinkR(470.0f)),
-                    SkillBars(pack).Position(Position.ShrinkT(226.0f).SliceT(262.0f).SliceR(430.0f)),
-                    PackDetailsPanel(pack).Position(Position.ShrinkT(496.0f).ShrinkB(80.0f).SliceR(430.0f)),
+                        .Position(Position.ShrinkT(642.0f).ShrinkB(80.0f).ShrinkL(60.0f).ShrinkR(500.0f)),
+                    SkillBars(pack).Position(Position.ShrinkT(226.0f).SliceR(500.0f).ShrinkR(60.0f).SliceT(262.0f)),
+                    PackDetailsPanel(pack)
+                        .Position(Position.ShrinkT(496.0f).SliceR(500.0f).ShrinkR(60.0f).ShrinkB(80.0f)),
                     download,
                     open_online
                 )
         )
-            .Position(Position.DEFAULT.ShrinkB(76.0f))
+            .Position(Position.DEFAULT.Shrink(60.0f, 40.0f).ShrinkB(50.0f))
 
     override this.Title = EtternaText.t song.name
 
@@ -640,7 +641,7 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
                     LoadingIndicator.Border(fun () -> loading)
                 )
         )
-            .Position(Position.DEFAULT.ShrinkB(76.0f))
+            .Position(Position.DEFAULT.Shrink(60.0f, 40.0f).ShrinkB(50.0f))
 
     override this.Title = EtternaText.t pack.name
 
