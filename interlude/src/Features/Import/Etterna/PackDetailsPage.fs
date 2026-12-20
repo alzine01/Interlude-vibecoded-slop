@@ -346,10 +346,10 @@ type private PackSongsTeaser(pack: EtternaOnlinePack, current: EtternaOnlineSong
             started <- true
 
             async {
-                match! WebServices.download_json_async<EtternaOnlineSongResponse>(EtternaOnline.songs_url pack.id 0) with
-                | WebResult.Ok data ->
+                match! EtternaOnline.download_song_page_async(EtternaOnline.songs_url pack.id 0) with
+                | WebResult.Ok page ->
                     let others =
-                        data.data
+                        page.songs
                         |> Array.filter(fun s -> s.id <> current.id)
                         |> Array.truncate 8
                         |> List.ofArray
@@ -589,13 +589,13 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
     let mutable generation = 0
 
     let json_downloader =
-        { new Async.CancelQueue<(string * int * int * (unit -> unit)), (Result<EtternaOnlineSongResponse, string> * int * int * (unit -> unit))>() with
+        { new Async.CancelQueue<(string * int * int * (unit -> unit)), (Result<EtternaSongPage, string> * int * int * (unit -> unit))>() with
             override this.Process((url, page, gen, action_at_bottom)) =
                 async {
-                    match! WebServices.download_json_async<EtternaOnlineSongResponse>(url) with
+                    match! EtternaOnline.download_song_page_async(url) with
                     | WebResult.Ok data -> return Ok data, page, gen, action_at_bottom
                     | WebResult.HttpError code -> return Error(sprintf "Http error %i" code), page, gen, action_at_bottom
-                    | WebResult.Exception err -> return Error err.Message, page, gen, action_at_bottom
+                    | WebResult.Exception err -> return Error(EtternaError.describe err), page, gen, action_at_bottom
                 }
 
             override this.Handle((outcome, page, gen, action_at_bottom)) =
@@ -606,7 +606,7 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
 
                     match outcome with
                     | Ok response ->
-                        for song in response.data do
+                        for song in response.songs do
                             song_items.Add(
                                 EtternaSongCard(
                                     pack,
@@ -618,7 +618,14 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
 
                             loaded_count <- loaded_count + 1
 
-                        if response.data.Length >= 50 then
+                        if not response.skipped.IsEmpty then
+                            Logging.Warn
+                                "Pack %i: %i songs couldn't be read (%s)"
+                                pack.id
+                                response.skipped.Length
+                                (String.concat "; " response.skipped)
+
+                        if response.listed >= 50 then
                             when_at_bottom <- Some action_at_bottom
                     | Error reason ->
                         Logging.Error "Couldn't load the songs of pack %i (page %i): %s" pack.id page reason

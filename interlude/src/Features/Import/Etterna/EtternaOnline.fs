@@ -1,6 +1,7 @@
 namespace Interlude.Features.Import.Etterna
 
 open System
+open System.Globalization
 open System.IO
 open System.Text
 open Percyqaz.Data
@@ -136,6 +137,88 @@ type EtternaOnlineSongResponse =
         meta: EtternaOnlinePage
     }
 
+/// EtternaOnline sends null for anything it hasn't filled in - an unrated chart has no msd, a song
+/// can be missing its length and BPM entirely. Without these, one such value would make the whole
+/// page of results fail to decode and the browser would show nothing at all
+type private NullFloatCodec() =
+    inherit Json.Codec<float>()
+
+    override this.To(_: Json.Context) =
+        fun (f: float) -> JSON.Number(f.ToString CultureInfo.InvariantCulture)
+
+    override this.From(_: Json.Context) =
+        fun _ json ->
+            match json with
+            | JSON.String s
+            | JSON.Number s ->
+                match Double.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture) with
+                | true, v -> v
+                | _ -> 0.0
+            | _ -> 0.0
+
+    override this.Default(_: Json.Context) = fun () -> 0.0
+
+type private NullIntCodec() =
+    inherit Json.Codec<int>()
+
+    override this.To(_: Json.Context) =
+        fun (i: int) -> JSON.Number(i.ToString CultureInfo.InvariantCulture)
+
+    override this.From(_: Json.Context) =
+        fun _ json ->
+            match json with
+            | JSON.String s
+            | JSON.Number s ->
+                match Int32.TryParse(s, NumberStyles.Any, CultureInfo.InvariantCulture) with
+                | true, v -> v
+                | _ -> 0
+            | _ -> 0
+
+    override this.Default(_: Json.Context) = fun () -> 0
+
+type private NullBoolCodec() =
+    inherit Json.Codec<bool>()
+
+    override this.To(_: Json.Context) = fun (b: bool) -> JSON.Bool b
+
+    override this.From(_: Json.Context) =
+        fun _ json ->
+            match json with
+            | JSON.Bool b -> b
+            | JSON.String s -> s.Trim().ToLowerInvariant() = "true"
+            | _ -> false
+
+    override this.Default(_: Json.Context) = fun () -> false
+
+/// A page of songs, including the ones EtternaOnline didn't let us read
+type EtternaSongPage =
+    {
+        songs: EtternaOnlineSong array
+        /// How many songs the page listed, readable or not - this is what decides if there are more pages
+        listed: int
+        /// A short description of each song that couldn't be read
+        skipped: string list
+    }
+
+module EtternaError =
+
+    /// Decode failures are wrapped a few layers deep, so dig out the message that says what went wrong
+    let describe (err: exn) : string =
+        let rec deepest (e: exn) (found: string) : string =
+            if isNull e then
+                found
+            else
+                let message = if isNull e.Message then "" else e.Message.Trim()
+                let found = if message = "" then found else message
+                deepest e.InnerException found
+
+        let text =
+            match (if isNull err then "" else deepest err "") with
+            | "" -> (if isNull err then "Unknown error" else err.GetType().Name)
+            | message -> message
+
+        if text.Length > 140 then text.Substring(0, 140) + "…" else text
+
 /// EtternaOnline leaves unset fields as null, which every string in the UI has to survive
 module EtternaText =
 
@@ -204,6 +287,87 @@ module EtternaSong =
 module EtternaOnline =
 
     let private api = "https://api.etternaonline.com/api"
+
+    /// A json reader that survives the nulls EtternaOnline sends for values it hasn't filled in
+    let private json =
+        let settings =
+            {
+                Json.Settings.Default with
+                    AllowNullStrings = true
+                    AllowNullArrays = true
+            }
+
+        Json(settings).WithCodec<NullFloatCodec>().WithCodec<NullIntCodec>().WithCodec<NullBoolCodec>().WithDefaults()
+
+    let download_json_async<'T> (url: string) : Async<WebResult<'T>> =
+        async {
+            match! WebServices.download_string.RequestAsync(url) with
+            | WebResult.Ok text ->
+                match json.FromString<'T> text with
+                | Ok parsed -> return WebResult.Ok parsed
+                | Error err -> return WebResult.Exception(err)
+            | WebResult.HttpError code -> return WebResult.HttpError code
+            | WebResult.Exception err -> return WebResult.Exception err
+        }
+
+    /// The song list used to fail as a whole when a single song had a value we couldn't read, which
+    /// hid the entire pack - so a failed page is retried song by song and whatever can be read is kept
+    let private decode_song_page (text: string) : Result<EtternaSongPage, exn> =
+        match json.FromString<EtternaOnlineSongResponse> text with
+        | Ok response ->
+            let songs = if isNull response.data then [||] else response.data
+
+            Ok
+                {
+                    songs = songs
+                    listed = songs.Length
+                    skipped = []
+                }
+        | Error whole ->
+            match json.FromString<JSON> text with
+            | Ok (JSON.Object fields) ->
+                match fields.TryFind "data" with
+                | Some (JSON.Array song_values) ->
+                    let mutable skipped = []
+
+                    let songs =
+                        song_values
+                        |> List.choose (fun value ->
+                            match json.FromJson<EtternaOnlineSong> value with
+                            | Ok song -> Some song
+                            | Error err ->
+                                skipped <- EtternaError.describe err :: skipped
+                                None
+                        )
+
+                    if songs.IsEmpty then
+                        Error whole
+                    else
+                        Percyqaz.Common.Logging.Warn
+                            "%i of %i songs in this page couldn't be read: %s"
+                            skipped.Length
+                            song_values.Length
+                            (skipped |> List.truncate 3 |> String.concat "; ")
+
+                        Ok
+                            {
+                                songs = Array.ofList songs
+                                listed = song_values.Length
+                                skipped = skipped |> List.truncate 5
+                            }
+                | _ -> Error whole
+            | _ -> Error whole
+
+    let download_song_page_async (url: string) : Async<WebResult<EtternaSongPage>> =
+        async {
+            match! WebServices.download_string.RequestAsync(url) with
+            | WebResult.Ok text ->
+                match decode_song_page text with
+                | Ok page -> return WebResult.Ok page
+                | Error err -> return WebResult.Exception(err)
+            | WebResult.HttpError code -> return WebResult.HttpError code
+            | WebResult.Exception err -> return WebResult.Exception err
+        }
 
     let packs_url (query: string) (sort: string) (descending: bool) (page: int) : string =
         sprintf
