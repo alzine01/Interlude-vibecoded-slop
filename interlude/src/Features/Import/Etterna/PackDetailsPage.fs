@@ -299,18 +299,22 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
     let mutable loaded_count = 0
     let mutable when_at_bottom: (unit -> unit) option = None
     let mutable requested = false
+    // transient failures (rate limits, dropped connections) get a couple of quiet retries
+    let mutable retry_page = 0
+    let mutable retry_timer = 0.0f
+    let mutable retries = 0
 
     let json_downloader =
-        { new Async.CancelQueue<(string * (unit -> unit)), (Result<EtternaOnlineSongResponse, string> * (unit -> unit))>() with
-            override this.Process((url, action_at_bottom)) =
+        { new Async.CancelQueue<(string * int * (unit -> unit)), (Result<EtternaOnlineSongResponse, string> * int * (unit -> unit))>() with
+            override this.Process((url, page, action_at_bottom)) =
                 async {
                     match! WebServices.download_json_async<EtternaOnlineSongResponse>(url) with
-                    | WebResult.Ok data -> return Ok data, action_at_bottom
-                    | WebResult.HttpError code -> return Error(sprintf "Http error %i" code), action_at_bottom
-                    | WebResult.Exception err -> return Error err.Message, action_at_bottom
+                    | WebResult.Ok data -> return Ok data, page, action_at_bottom
+                    | WebResult.HttpError code -> return Error(sprintf "Http error %i" code), page, action_at_bottom
+                    | WebResult.Exception err -> return Error err.Message, page, action_at_bottom
                 }
 
-            override this.Handle((outcome, action_at_bottom)) =
+            override this.Handle((outcome, page, action_at_bottom)) =
                 loading <- false
 
                 match outcome with
@@ -330,12 +334,13 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
                     if response.data.Length >= 50 then
                         when_at_bottom <- Some action_at_bottom
                 | Error reason ->
-                    Logging.Error "Couldn't load the songs of pack %i: %s" pack.id reason
+                    Logging.Error "Couldn't load the songs of pack %i (page %i): %s" pack.id page reason
+                    retry_page <- page
                     error <- reason
         }
 
     let rec fetch_page (page: int) : unit =
-        json_downloader.Request(EtternaOnline.songs_url pack.id page, (fun () -> fetch_page (page + 1)))
+        json_downloader.Request(EtternaOnline.songs_url pack.id page, page, (fun () -> fetch_page (page + 1)))
 
     let load () : unit =
         if not requested then
@@ -383,6 +388,17 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
     override this.Update(elapsed_ms: float, moved: bool) : unit =
         json_downloader.Join()
         base.Update(elapsed_ms, moved)
+
+        if error <> "" then
+            if retries < 3 then
+                retry_timer <- retry_timer + float32 elapsed_ms
+
+                if retry_timer > 1500.0f then
+                    retry_timer <- 0.0f
+                    retries <- retries + 1
+                    error <- ""
+                    loading <- true
+                    fetch_page retry_page
 
         if when_at_bottom.IsSome && scroll_container.PositionPercent > 0.9f then
             when_at_bottom.Value()
