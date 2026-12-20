@@ -348,14 +348,14 @@ type private ListMessage(icon: string, message: string, subtitle: string) =
             72.0f,
             bounds.CenterX,
             bounds.CenterY - 130.0f,
-            Colors.text_greyout,
+            Colors.grey_2,
             Alignment.CENTER
         )
 
         let mutable y = bounds.CenterY - 20.0f
 
         for line in TextWrap.lines 20.0f (bounds.Width - 40.0f) message |> List.truncate 3 do
-            Text.draw_aligned(Style.font, line, 20.0f, bounds.CenterX, y, Colors.text_greyout, Alignment.CENTER)
+            Text.draw_aligned(Style.font, line, 20.0f, bounds.CenterX, y, Colors.grey_1, Alignment.CENTER)
             y <- y + 28.0f
 
         if subtitle <> "" then
@@ -365,7 +365,7 @@ type private ListMessage(icon: string, message: string, subtitle: string) =
                 15.0f,
                 bounds.CenterX,
                 y + 10.0f,
-                Colors.text_greyout,
+                Colors.grey_2,
                 Alignment.CENTER
             )
 
