@@ -6,6 +6,7 @@ open System.IO
 open System.Text
 open Percyqaz.Data
 open Prelude
+open Prelude.Data
 
 [<Json.AutoCodec>]
 type EtternaOnlineTag =
@@ -144,7 +145,7 @@ type private NullFloatCodec() =
     inherit Json.Codec<float>()
 
     override this.To(_: Json.Context) =
-        fun (f: float) -> JSON.Number(f.ToString CultureInfo.InvariantCulture)
+        fun (f: float) -> Percyqaz.Data.JSON.Number(f.ToString CultureInfo.InvariantCulture)
 
     override this.From(_: Json.Context) =
         fun _ json ->
@@ -162,7 +163,7 @@ type private NullIntCodec() =
     inherit Json.Codec<int>()
 
     override this.To(_: Json.Context) =
-        fun (i: int) -> JSON.Number(i.ToString CultureInfo.InvariantCulture)
+        fun (i: int) -> Percyqaz.Data.JSON.Number(i.ToString CultureInfo.InvariantCulture)
 
     override this.From(_: Json.Context) =
         fun _ json ->
@@ -179,7 +180,7 @@ type private NullIntCodec() =
 type private NullBoolCodec() =
     inherit Json.Codec<bool>()
 
-    override this.To(_: Json.Context) = fun (b: bool) -> JSON.Bool b
+    override this.To(_: Json.Context) = fun (b: bool) -> Percyqaz.Data.JSON.Bool b
 
     override this.From(_: Json.Context) =
         fun _ json ->
