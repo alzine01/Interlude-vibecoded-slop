@@ -192,6 +192,29 @@ type EtternaArt() =
         card_strips.Clear()
         crisp.Clear()
 
+/// Smooth fades - drawn as bands they leave visible steps across the artwork
+module Gradient =
+
+    let fade_right (bounds: Rect) (from_color: Color) (to_color: Color) : unit =
+        Render.rect_c
+            bounds
+            {
+                TopLeft = from_color
+                TopRight = to_color
+                BottomRight = to_color
+                BottomLeft = from_color
+            }
+
+    let fade_up (bounds: Rect) (from_color: Color) (to_color: Color) : unit =
+        Render.rect_c
+            bounds
+            {
+                TopLeft = to_color
+                TopRight = to_color
+                BottomRight = from_color
+                BottomLeft = from_color
+            }
+
 /// The previews EtternaOnline inlines are 32 pixels wide, so they're only ever used as a soft glow
 /// behind a solid panel - blowing them up to fill a card is what makes everything look like mush
 module ArtFill =
@@ -384,14 +407,8 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
 
         if full_bleed then
             // the real banner is behind the text, so wash it dark on the left where the text sits
-            let bands = 6
-            let band_width = bounds.Width * 0.62f / float32 bands
             let intensity = if this.Focused then 90 else 125
-
-            for i in 0 .. bands - 1 do
-                Render.rect
-                    (Rect.FromSize(bounds.Left + band_width * float32 i, bounds.Top, band_width + 1.0f, bounds.Height))
-                    (Palette.shadow (max 0 (intensity - 14 * i)))
+            Gradient.fade_right bounds (Palette.shadow intensity) (Palette.shadow 0)
 
         // a little extra darkness at the very bottom, for the tags and size
         Render.rect (bounds.SliceB(64.0f)) (Palette.shadow (if this.Focused then 30 else 55))
@@ -527,14 +544,8 @@ type EtternaSongCard(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: Ette
         let preview = art.Get(art_key, EtternaText.t song.background, EtternaText.t song.backgroundTinyThumb)
         ArtFill.draw bounds art art_key (art.Card art_key) preview |> ignore
 
-        let bands = 8
-        let band_width = bounds.Width * 0.7f / float32 bands
         let intensity = if this.Focused then 150 else 190
-
-        for i in 0 .. bands - 1 do
-            Render.rect
-                (Rect.FromSize(bounds.Left + band_width * float32 i, bounds.Top, band_width + 1.0f, bounds.Height))
-                (Palette.shadow (max 0 (intensity - 20 * i)))
+        Gradient.fade_right bounds (Palette.shadow intensity) (Palette.shadow 0)
 
         Render.rect (bounds.SliceB(50.0f)) (Palette.shadow (if this.Focused then 40 else 70))
 

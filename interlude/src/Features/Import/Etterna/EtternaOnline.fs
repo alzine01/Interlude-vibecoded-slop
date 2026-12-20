@@ -262,17 +262,28 @@ module EtternaImages =
 
     let private download (url: string) : Async<byte[] option> =
         async {
-            do! download_slots.WaitAsync() |> Async.AwaitTask
+            let mutable attempt = 0
+            let mutable result = None
 
-            try
+            // one bad response shouldn't leave a card without its art for the rest of the session
+            while result.IsNone && attempt < 3 do
+                attempt <- attempt + 1
+                do! download_slots.WaitAsync() |> Async.AwaitTask
+
                 try
-                    let! bytes = client.GetByteArrayAsync url |> Async.AwaitTask
-                    return Some bytes
-                with err ->
-                    Percyqaz.Common.Logging.Error "Couldn't fetch artwork from %s: %O" url err
-                    return None
-            finally
-                download_slots.Release() |> ignore
+                    try
+                        let! bytes = client.GetByteArrayAsync url |> Async.AwaitTask
+                        result <- Some bytes
+                    with err ->
+                        Percyqaz.Common.Logging.Debug "Artwork fetch attempt %i failed for %s: %O" attempt url err
+                        do! Async.Sleep(300 * attempt)
+                finally
+                    download_slots.Release() |> ignore
+
+            if result.IsNone then
+                Percyqaz.Common.Logging.Error "Couldn't fetch artwork from %s after %i attempts" url attempt
+
+            return result
         }
 
     let webp_to_bitmap (bytes: byte[]) : Bitmap option =

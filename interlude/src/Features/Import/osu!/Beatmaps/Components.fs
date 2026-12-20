@@ -113,6 +113,29 @@ module CardChrome =
         Render.rect (Rect.FromSize(r.Left, r.Top, thickness, r.Height)) color
         Render.rect (Rect.FromSize(r.Right - thickness, r.Top, thickness, r.Height)) color
 
+/// Smooth fades - drawn as bands they leave visible steps across the artwork
+module Gradient =
+
+    let fade_right (bounds: Rect) (from_color: Color) (to_color: Color) : unit =
+        Render.rect_c
+            bounds
+            {
+                TopLeft = from_color
+                TopRight = to_color
+                BottomRight = to_color
+                BottomLeft = from_color
+            }
+
+    let fade_up (bounds: Rect) (from_color: Color) (to_color: Color) : unit =
+        Render.rect_c
+            bounds
+            {
+                TopLeft = to_color
+                TopRight = to_color
+                BottomRight = from_color
+                BottomLeft = from_color
+            }
+
 type BeatmapDownloadStatus =
     | NotDownloaded
     | Downloading
@@ -342,14 +365,9 @@ type private BeatmapImportCard
 
         // a gradient from the left, where the text sits, leaving the art clear on the right.
         // hovering simply lifts the wash so the art brightens instead of being covered up
-        let bands = 8
-        let band_width = bounds.Width * 0.72f / float32 bands
         let intensity = if this.Focused then 115 else 155
 
-        for i in 0 .. bands - 1 do
-            Render.rect
-                (Rect.FromSize(bounds.Left + band_width * float32 i, bounds.Top, band_width + 1.0f, bounds.Height))
-                (Palette.shadow (max 0 (intensity - 15 * i)))
+        Gradient.fade_right bounds (Palette.shadow intensity) (Palette.shadow 0)
 
         Render.rect (bounds.SliceB(54.0f)) (Palette.shadow (if this.Focused then 40 else 70))
 

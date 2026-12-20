@@ -33,13 +33,7 @@ type private BannerView
         ArtFill.draw bounds art art_key (art.Banner art_key) preview |> ignore
 
         // a wash from the bottom, where the text sits
-        let bands = 8
-        let band_height = bounds.Height / float32 bands
-
-        for i in 0 .. bands - 1 do
-            Render.rect
-                (Rect.FromSize(bounds.Left, bounds.Bottom - band_height * float32 (i + 1), bounds.Width, band_height + 1.0f))
-                (Palette.shadow (max 0 (185 - 18 * i)))
+        Gradient.fade_up bounds (Palette.shadow 185) (Palette.shadow 40)
 
         Render.rect (bounds.SliceB(3.0f)) !*(Palette.ACCENT)
 
