@@ -123,7 +123,9 @@ module MinaCalcRating =
                   Technical = root.GetProperty("technical").GetSingle()
                   Error = null }
 
-    let calculate (rate: Rate) (chart: NoteData) (score_goal: float) : MinaCalcScores option =
+    /// MSD is rated at the chart's own rate (the rate can be given separately for SSR, which Etterna
+    /// rates at the rate the score was played at) - pass the same rate twice for a single rating
+    let calculate_at (rate: Rate) (ssr_rate: Rate) (chart: NoteData) (score_goal: float) : MinaCalcScores option =
         match chart.Keys, locate_bridge() with
         | (4 | 6 | 7), Some executable ->
             try
@@ -146,6 +148,7 @@ module MinaCalcRating =
                     writer.WriteNumber("keys", chart.Keys)
                     writer.WriteNumber("rate", float (rate / 1.0f<rate>))
                     writer.WriteNumber("score_goal", max 0.0 (min 1.0 score_goal))
+                    writer.WriteNumber("ssr_rate", float (ssr_rate / 1.0f<rate>))
                     writer.WriteStartArray("notes")
                     let first_note_time = rows |> Array.minBy snd |> snd
                     for mask, row_time in rows do
@@ -209,6 +212,10 @@ module MinaCalcRating =
             )
         with _ ->
             None
+
+    /// Both ratings at one rate
+    let calculate (rate: Rate) (chart: NoteData) (score_goal: float) : MinaCalcScores option =
+        calculate_at rate rate chart score_goal
 
     /// Chart MSD from the bridge, falling back to the bundled DanCalc msd.exe
     let calculate_overall_msd (rate: Rate) (chart: NoteData) : float32 option =

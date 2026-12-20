@@ -68,7 +68,9 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
         let note_data = (ModState.apply mods_for_msd score_info.Chart).ToNoteData()
 
         async {
-            let msd = MinaCalcRating.calculate score_info.Rate note_data ssr_goal
+            // Etterna shows a chart's MSD at its own rate and rates the score's SSR at the rate it was
+            // played at - matching that keeps MSD comparable with the level select and with Etterna
+            let msd = MinaCalcRating.calculate_at 1.0f<rate> score_info.Rate note_data ssr_goal
 
             let fallback_msd =
                 if msd.IsNone then
@@ -79,6 +81,14 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
             GameThread.defer (fun () ->
                 match msd with
                 | Some scores ->
+                    Logging.Debug
+                        "Score screen ratings: msd %.2f at 1.0x, ssr %.2f at %.2fx (wife3 j4 goal %.4f, %s)"
+                        (float scores.Overall)
+                        (float scores.SsrOverall)
+                        (float (score_info.Rate / 1.0f<rate>))
+                        ssr_goal
+                        (if ssr_goal > 0.965 then "above Etterna's cap, clamped by minacalc" else "capped at 0.965")
+
                     msd_label <- sprintf "MSD %.1f" scores.Overall
                     ssr_label <-
                         if score_info.IsFailed || ssr_goal <= 0.0 || scores.SsrOverall <= 0.0f then

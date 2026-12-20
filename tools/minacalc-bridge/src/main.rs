@@ -7,6 +7,9 @@ struct Request {
     keys: u32,
     rate: f64,
     score_goal: f64,
+    /// The rate the ssr is rated at, when that differs from the chart's own rate
+    #[serde(default)]
+    ssr_rate: Option<f64>,
     notes: Vec<InputNote>,
 }
 #[derive(Deserialize)]
@@ -43,7 +46,11 @@ fn calculate(calc: &Calc, request: Request) -> Result<Response, String> {
         .collect();
     let result = calc.calc_at_rate(&notes, request.rate as f32, 0.93, request.keys, CalcMode::Msd)
         .map_err(|e| e.to_string())?;
-    let ssr = calc.calc_at_rate(&notes, request.rate as f32, request.score_goal as f32, request.keys, CalcMode::Ssr)
+    let ssr_rate = request.ssr_rate.unwrap_or(request.rate);
+    if !ssr_rate.is_finite() || ssr_rate <= 0.0 {
+        return Err("ssr_rate must be a finite positive number".into());
+    }
+    let ssr = calc.calc_at_rate(&notes, ssr_rate as f32, request.score_goal as f32, request.keys, CalcMode::Ssr)
         .map_err(|e| e.to_string())?;
     Ok(Response {
         overall: result.overall,
