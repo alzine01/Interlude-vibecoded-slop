@@ -6,6 +6,7 @@ open Percyqaz.Flux.Windowing
 open Percyqaz.Flux.UI
 open Prelude
 open Prelude.Backbeat
+open Prelude.Data
 open Prelude.Data.Imports
 open Interlude.Web.Shared.Requests
 open Interlude.Content
@@ -34,7 +35,7 @@ module TableDownloader =
         (
             table: Table,
             charts: Tables.Charts.ChartInfo array,
-            download_service: Async.Queue<DownloaderState * string * Tables.Charts.ChartInfo, unit>
+            download_service: Async.Queue<DownloaderState * string * Tables.Charts.ChartInfo * ImportCancellation, unit>
         ) =
 
         let levels_by_chart = charts |> Seq.map(fun c -> c.Hash, c.Level) |> Map.ofSeq
@@ -62,6 +63,9 @@ module TableDownloader =
 
         let mutable open_level = -1
         let mutable open_section = ""
+
+        // a fresh token per batch of downloads, so cancelling only affects what was queued before it
+        let mutable cancellation = ImportCancellation()
 
         do
             for chart in charts do
@@ -191,6 +195,29 @@ module TableDownloader =
                 else
                     GroupStatus.Downloaded
 
+        /// The token the charts queued from now on will use
+        member this.Cancellation = cancellation
+
+        /// Stops every chart of this table that hasn't finished downloading yet
+        member this.Cancel() : unit =
+            cancellation.Cancel()
+            cancellation <- ImportCancellation()
+
+            for chart in charts do
+                match this.Status(chart.Hash) with
+                | ChartStatus.Queued
+                | ChartStatus.Downloading -> this.SetStatus(chart.Hash, ChartStatus.Missing)
+                | _ -> ()
+
+        member this.IsDownloading : bool =
+            charts
+            |> Array.exists(fun chart ->
+                match this.Status(chart.Hash) with
+                | ChartStatus.Queued
+                | ChartStatus.Downloading -> true
+                | _ -> false
+            )
+
         member val OnSelectedChanged = ignore with get, set
 
         member this.OpenLevel
@@ -212,7 +239,7 @@ module TableDownloader =
                 | ChartStatus.DownloadFailed
                 | ChartStatus.Missing ->
                     this.SetStatus(chart.Hash, ChartStatus.Queued)
-                    download_service.Request((this, table.Info.Name, chart), ignore)
+                    download_service.Request((this, table.Info.Name, chart, cancellation), ignore)
                 | _ -> ()
 
         member this.QueueLevel(level: int) : unit =
@@ -221,13 +248,27 @@ module TableDownloader =
                 | ChartStatus.DownloadFailed
                 | ChartStatus.Missing ->
                     this.SetStatus(chart.Hash, ChartStatus.Queued)
-                    download_service.Request((this, table.Info.Name, chart), ignore)
+                    download_service.Request((this, table.Info.Name, chart, cancellation), ignore)
                 | _ -> ()
 
     let download_service =
-        { new Async.Queue<DownloaderState * string * Tables.Charts.ChartInfo, unit>() with
-            override _.Handle((state: DownloaderState, table_name: string, chart: Tables.Charts.ChartInfo)) =
+        { new Async.Queue<DownloaderState * string * Tables.Charts.ChartInfo * ImportCancellation, unit>() with
+            override _.Handle
+                (
+                    (state: DownloaderState,
+                     table_name: string,
+                     chart: Tables.Charts.ChartInfo,
+                     cancellation: ImportCancellation)
+                ) =
                 async {
+                    if cancellation.IsCancelled then
+                        // queued before the user cancelled, so it never starts
+                        GameThread.defer(fun () ->
+                            if state.Status(chart.Hash) = ChartStatus.Queued then
+                                state.SetStatus(chart.Hash, ChartStatus.Missing)
+                        )
+                    else
+
                     GameThread.defer(fun () -> state.SetStatus(chart.Hash, ChartStatus.Downloading))
 
                     match Content.Charts.GetChartMeta(chart.Hash) with
@@ -236,9 +277,18 @@ module TableDownloader =
                         GameThread.defer(fun () -> state.SetStatus(chart.Hash, ChartStatus.Downloaded))
                     | None ->
                         match!
-                            OnlineImports.cdn_install(table_name, chart.Hash, chart.Chart, chart.Song, Content.Charts)
+                            OnlineImports.cdn_install(
+                                table_name,
+                                chart.Hash,
+                                chart.Chart,
+                                chart.Song,
+                                Content.Charts,
+                                cancellation
+                            )
                         with
                         | Ok() -> GameThread.defer(fun () -> state.SetStatus(chart.Hash, ChartStatus.Downloaded))
+                        | Error "Cancelled" ->
+                            GameThread.defer(fun () -> state.SetStatus(chart.Hash, ChartStatus.Missing))
                         | Error reason ->
                             Logging.Error "Error downloading '%s' from CDN: %s" chart.Hash reason
                             GameThread.defer(fun () -> state.SetStatus(chart.Hash, ChartStatus.DownloadFailed))
@@ -312,10 +362,14 @@ type private LevelHeader(section: TableSectionInfo, level: int, level_name: stri
                 match state.LevelStatus(level) with
                 | GroupStatus.AllMissing -> sprintf "%s %s" Icons.DOWNLOAD %"tables.group.download"
                 | GroupStatus.SomeMissing -> sprintf "%s %s" Icons.DOWNLOAD %"tables.group.update"
-                | GroupStatus.Downloading -> ""
+                | GroupStatus.Downloading -> sprintf "%s %s" Icons.X %"imports.cancel"
                 | GroupStatus.Downloaded -> ""
             ),
-            (fun () -> state.QueueLevel(level))
+            (fun () ->
+                match state.LevelStatus(level) with
+                | GroupStatus.Downloading -> state.Cancel()
+                | _ -> state.QueueLevel(level)
+            )
         )
             .Position(Position.ShrinkR(160.0f).SliceR(200.0f).Shrink(20.0f, 5.0f))
 
@@ -377,9 +431,13 @@ type private SectionHeader(info: TableSectionInfo, state: DownloaderState) as th
                 match state.SectionStatus(info.Name) with
                 | GroupStatus.AllMissing -> sprintf "%s %s" Icons.DOWNLOAD %"tables.group.download"
                 | GroupStatus.SomeMissing -> sprintf "%s %s" Icons.DOWNLOAD %"tables.group.update"
-                | GroupStatus.Downloading -> ""
+                | GroupStatus.Downloading -> sprintf "%s %s" Icons.X %"imports.cancel"
                 | GroupStatus.Downloaded -> ""
-            , (fun () -> state.QueueSection(info.Name))
+            , (fun () ->
+                match state.SectionStatus(info.Name) with
+                | GroupStatus.Downloading -> state.Cancel()
+                | _ -> state.QueueSection(info.Name)
+            )
         )
             .Position(Position.ShrinkR(100.0f).SliceR(200.0f).Shrink(20.0f, 20.0f))
 

@@ -11,6 +11,8 @@
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <DebugType>embedded</DebugType>
 	<PublishTrimmed>True</PublishTrimmed>
+	<!-- Skia's native webp decoder has to be unpacked next to the single file exe at runtime -->
+	<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
 	<TrimMode>partial</TrimMode>
 	<CETCompat>false</CETCompat>
   </PropertyGroup>
@@ -161,11 +163,14 @@
     <Compile Include="Features\Import\osu!\OsuSkinsListPage.fs" />
     <Compile Include="Features\Import\osu!\Replays.fs" />
     <Compile Include="Features\Import\osu!\Beatmaps\Mino.fs" />
+    <Compile Include="Features\Import\osu!\OsuApi.fs" />
     <Compile Include="Features\Import\osu!\Beatmaps\Components.fs" />
+    <Compile Include="Features\Import\osu!\Beatmaps\DetailsPage.fs" />
     <Compile Include="Features\Import\osu!\Beatmaps\Beatmaps.fs" />
     <Compile Include="Features\Import\Etterna\ImportEtternaNoteskinPage.fs" />
     <Compile Include="Features\Import\Etterna\EtternaOnline.fs" />
     <Compile Include="Features\Import\Etterna\Components.fs" />
+    <Compile Include="Features\Import\Etterna\PackDetailsPage.fs" />
     <Compile Include="Features\Import\Etterna\PackBrowser.fs" />
     <Compile Include="Features\Import\ConfirmUnlinkedImportPage.fs" />
     <Compile Include="Features\Import\FileDrop.fs" />
@@ -337,6 +342,9 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="DiscordRichPresence" Version="1.2.1.24" />
+    <!-- only used to decode the .webp artwork EtternaOnline serves, which the engine's image library can't read -->
+    <PackageReference Include="SkiaSharp" Version="2.88.8" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="2.88.8" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Update="FSharp.Core" Version="9.0.201" />

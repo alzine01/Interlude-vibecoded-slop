@@ -13,8 +13,11 @@ type EtternaPacksBrowserPage() =
     let WIDTH = 1400.0f
     let MARGIN_TOP = 20.0f
 
-    let items =
-        FlowContainer.Vertical<EtternaPackCard>(EtternaPackCard.HEIGHT, Spacing = Style.PADDING * 3.0f)
+    let art = EtternaArt()
+
+    // two cards per row, like the osu! import browser
+    let items = GridFlowContainer<EtternaPackCard>(EtternaPackCard.HEIGHT, 2)
+    do items.Spacing <- (Style.PADDING * 3.0f, Style.PADDING * 3.0f)
 
     let scroll_container = ScrollContainer(items, Margin = Style.PADDING)
 
@@ -23,12 +26,13 @@ type EtternaPacksBrowserPage() =
     let mutable when_at_bottom: (unit -> unit) option = None
     let mutable loading = false
     let mutable failed = false
+    let mutable loaded_count = 0
 
     let json_downloader =
         { new Async.CancelQueue<string * (unit -> unit), EtternaOnlineApiResponse option * (unit -> unit)>() with
             override this.Process((url, action_at_bottom)) =
                 async {
-                    match! WebServices.download_json_async<EtternaOnlineApiResponse>(url) with
+                    match! EtternaOnline.download_json_async<EtternaOnlineApiResponse>(url) with
                     | WebResult.Ok data -> return Some data, action_at_bottom
                     | _ -> return None, action_at_bottom
                 }
@@ -36,10 +40,18 @@ type EtternaPacksBrowserPage() =
             override this.Handle((data: EtternaOnlineApiResponse option, action_at_bottom)) =
                 match data with
                 | Some d ->
-                    for p in d.data do
-                        items.Add(EtternaPackCard p)
+                    for pack in d.data do
+                        items.Add(
+                            EtternaPackCard(
+                                pack,
+                                art,
+                                (fun () -> EtternaPackDetailsPage(pack, art).Show())
+                            )
+                        )
 
-                    if d.meta.current_page < d.meta.last_page then
+                        loaded_count <- loaded_count + 1
+
+                    if d.data.Length >= 36 then
                         when_at_bottom <- Some action_at_bottom
 
                     loading <- false
@@ -52,19 +64,15 @@ type EtternaPacksBrowserPage() =
         loading <- true
         when_at_bottom <- None
 
-        let url =
-            sprintf
-                "https://api.etternaonline.com/api/packs?page=%i&limit=36&sort=%s%s%s"
-                (page + 1)
-                (if descending_order.Value then "-" else "")
-                query_order.Value
-                (if query = "" then "" else "&filter[search]=" + System.Net.WebUtility.UrlEncode(query))
-
-        json_downloader.Request(url, (fun () -> search query (page + 1)))
+        json_downloader.Request(
+            EtternaOnline.packs_url query query_order.Value descending_order.Value page,
+            (fun () -> search query (page + 1))
+        )
 
     let begin_search (query: string) : unit =
-        search query 0
+        loaded_count <- 0
         items.Clear()
+        search query 0
 
     override this.Focusable = items.Focusable
 
@@ -84,16 +92,17 @@ type EtternaPacksBrowserPage() =
                     .Conditional(fun () -> failed),
                 EmptyState(Icons.SEARCH, %"etterna_pack_browser.no_results")
                     .Position(Position.ShrinkT(120.0f))
-                    .Conditional(fun () -> not failed && not loading && items.Count = 0)
+                    .Conditional(fun () -> not failed && not loading && loaded_count = 0)
             )
 
     override this.Header() : Widget =
         SearchBox(fun query -> GameThread.defer(fun () -> begin_search query))
-            .Fill(Color.FromArgb(0xFF_8F60F6).O2)
-            .Border(Color.FromArgb(0xFF_8F60F6))
-            .TextColor((Color.FromArgb(0xFF_8F60F6), Color.FromArgb(0xFF_48307B)))
             .Position(Position.SliceX(WIDTH).SliceT(SearchBox.HEIGHT).TranslateY(MARGIN_TOP))
             .With(LoadingIndicator.Border(fun () -> loading))
+
+    override this.Init(parent: Widget) : unit =
+        this.OnClose(fun () -> art.Dispose())
+        base.Init(parent)
 
     override this.Footer() : Widget =
         Text(%"etterna_pack_browser.disclaimer")

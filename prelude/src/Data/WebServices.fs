@@ -51,77 +51,118 @@ module WebServices =
                 }
         }
 
+    let private download_file_client =
+        let client = new HttpClient()
+        client.DefaultRequestHeaders.Add("User-Agent", "Interlude")
+        client
+
+    /// Streams a url to a file, reporting progress and giving up as soon as `is_cancelled` returns true
+    let private download_to_file
+        (url: string, target: string, progress: float32 -> unit, is_cancelled: unit -> bool)
+        : Async<bool> =
+        async {
+            let intermediate_file = target + ".download"
+
+            try
+                if is_cancelled() then
+                    return false
+                else
+
+                use! response =
+                    download_file_client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead)
+                    |> Async.AwaitTask
+
+                if not response.IsSuccessStatusCode then
+                    Logging.Error "Download from %s failed (%O)" url response.StatusCode
+                    return false
+                else
+
+                let total_bytes = response.Content.Headers.ContentLength.GetValueOrDefault(-1L)
+
+                use! content_stream = response.Content.ReadAsStreamAsync() |> Async.AwaitTask
+
+                let BUFFER_SIZE = 8192
+                let buffer: byte array = Array.zeroCreate BUFFER_SIZE
+                let mutable bytes_read = 0L
+                let mutable total_bytes_read = 0L
+
+                if File.Exists(intermediate_file) then
+                    File.Delete(intermediate_file)
+
+                let file_stream =
+                    new FileStream(
+                        intermediate_file,
+                        FileMode.Create,
+                        FileAccess.Write,
+                        FileShare.None,
+                        bufferSize = 8192,
+                        useAsync = true
+                    )
+
+                let read () =
+                    async {
+                        if is_cancelled() then
+                            bytes_read <- 0L
+                        else
+                            let! r = content_stream.ReadAsync(buffer, 0, buffer.Length) |> Async.AwaitTask
+                            bytes_read <- r
+
+                        return bytes_read > 0
+                    }
+
+                while! read() do
+                    do! file_stream.WriteAsync(buffer, 0, int bytes_read) |> Async.AwaitTask
+                    total_bytes_read <- total_bytes_read + bytes_read
+
+                    let percent_progress =
+                        if total_bytes > 0 then float32 total_bytes_read / float32 total_bytes else 0.0f
+
+                    progress percent_progress
+
+                do! file_stream.FlushAsync() |> Async.AwaitTask
+                file_stream.Dispose()
+
+                // a cancelled download leaves nothing behind
+                if is_cancelled() then
+                    Logging.Info "Download from %s was cancelled" url
+
+                    if File.Exists(intermediate_file) then
+                        File.Delete(intermediate_file)
+
+                    return false
+                else
+
+                    if File.Exists(target) then
+                        File.Delete(target)
+
+                    File.Move(intermediate_file, target)
+                    return true
+
+            with err ->
+                Logging.Error "Failed to download file from '%s': %O" url err
+
+                if File.Exists(intermediate_file) then
+                    try
+                        File.Delete(intermediate_file)
+                    with _ ->
+                        ()
+
+                return false
+        }
+
     let download_file =
-
-        let download_file_client = new HttpClient()
-        download_file_client.DefaultRequestHeaders.Add("User-Agent", "Interlude")
-
         { new Async.Queue<string * string * (float32 -> unit), bool>() with
             override this.Handle((url: string, target: string, progress: float32 -> unit)) : Async<bool> =
-                async {
-                    let intermediate_file = target + ".download"
+                download_to_file (url, target, progress, K false)
+        }
 
-                    try
-                        use! response =
-                            download_file_client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead)
-                            |> Async.AwaitTask
-
-                        if not response.IsSuccessStatusCode then
-                            Logging.Error "Download from %s failed (%O)" url response.StatusCode
-                            return false
-                        else
-
-                        let total_bytes = response.Content.Headers.ContentLength.GetValueOrDefault(-1L)
-
-                        use! content_stream = response.Content.ReadAsStreamAsync() |> Async.AwaitTask
-
-                        let BUFFER_SIZE = 8192
-                        let buffer: byte array = Array.zeroCreate BUFFER_SIZE
-                        let mutable bytes_read = 0L
-                        let mutable total_bytes_read = 0L
-
-                        if File.Exists(intermediate_file) then
-                            File.Delete(intermediate_file)
-
-                        let file_stream =
-                            new FileStream(
-                                intermediate_file,
-                                FileMode.Create,
-                                FileAccess.Write,
-                                FileShare.None,
-                                bufferSize = 8192,
-                                useAsync = true
-                            )
-
-                        let read () =
-                            async {
-                                let! r = content_stream.ReadAsync(buffer, 0, buffer.Length) |> Async.AwaitTask
-                                bytes_read <- r
-                                return bytes_read > 0
-                            }
-
-                        while! read() do
-                            do! file_stream.WriteAsync(buffer, 0, int bytes_read) |> Async.AwaitTask
-                            total_bytes_read <- total_bytes_read + bytes_read
-
-                            let percent_progress =
-                                if total_bytes > 0 then float32 total_bytes_read / float32 total_bytes else 0.0f
-
-                            progress percent_progress
-
-                        do! file_stream.FlushAsync() |> Async.AwaitTask
-                        file_stream.Dispose()
-
-                        if File.Exists(target) then
-                            File.Delete(target)
-
-                        File.Move(intermediate_file, target)
-                        return true
-
-                    with err ->
-                        Logging.Error "Failed to download file from '%s': %O" url err
-                        return false
-                }
+    /// The same download, but it can be stopped part way through
+    let download_file_cancellable =
+        { new Async.Queue<string * string * (float32 -> unit) * (unit -> bool), bool>() with
+            override this.Handle
+                ((url: string, target: string, progress: float32 -> unit, is_cancelled: unit -> bool))
+                : Async<bool> =
+                download_to_file (url, target, progress, is_cancelled)
         }
 
     let download_json<'T> (url: string, callback: WebResult<'T> -> unit) =

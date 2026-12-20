@@ -55,6 +55,9 @@ type Toolbar() =
                 (Palette.color(int level, 1.0f, 0.5f))
 
     let import_status_fade = Animation.Fade(0.0f)
+    // how long the queued imports stay on screen after the mouse leaves them, so they can be read/clicked
+    let IMPORT_STATUS_LINGER = 1500.0f
+    let mutable import_status_linger = 0.0f
 
     let import_button =
         InlaidButton(%"menu.import", fun () -> ImportsPage().Show())
@@ -159,6 +162,7 @@ type Toolbar() =
 
     override this.Draw() : unit =
         if Toolbar.hidden then
+            TaskTracking.hide()
             volume_when_hidden.Draw()
         else
             Render.rect (this.Bounds.SliceT(HEIGHT)) !*Palette.MAIN_100
@@ -174,12 +178,17 @@ type Toolbar() =
                     this.Bounds.ShrinkY(HEIGHT).SlicePercentL(0.4f).Shrink(20.0f),
                     import_status_fade.Value
                 )
+            else
+                // not on screen any more, so clicks/hovers shouldn't land on where it used to be
+                TaskTracking.hide()
 
             Terminal.draw()
 
     override this.Update(elapsed_ms: float, moved: bool) : unit =
         if Screen.current_type <> ScreenType.SplashScreen then
             Content.Stats.AddGameTime(elapsed_ms)
+
+        TaskTracking.update()
 
         Toolbar.slideout_amount.Update(elapsed_ms)
 
@@ -203,10 +212,21 @@ type Toolbar() =
         if (Screen.current_type = ScreenType.Score || not Toolbar.hidden) && (%%"quick_menu").Pressed() then
             QuickMenuPage().Show()
 
-        if Mouse.hover(import_button.Bounds) && TaskTracking.in_progress() then
-            import_status_fade.Target <- 1.0f
+        // the panel itself counts as 'hovered', so the mouse can travel from the button onto it
+        let over_import_ui = Mouse.hover(import_button.Bounds) || TaskTracking.mouse_over()
+
+        if over_import_ui then
+            import_status_linger <- IMPORT_STATUS_LINGER
         else
-            import_status_fade.Target <- 0.0f
+            import_status_linger <- max 0.0f (import_status_linger - float32 elapsed_ms)
+
+        let anything_to_show = TaskTracking.in_progress() || TaskTracking.has_tasks()
+
+        import_status_fade.Target <-
+            if anything_to_show && (over_import_ui || import_status_linger > 0.0f) then
+                1.0f
+            else
+                0.0f
 
         import_status_fade.Update(elapsed_ms)
 
