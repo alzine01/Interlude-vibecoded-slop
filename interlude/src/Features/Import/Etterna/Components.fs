@@ -117,12 +117,26 @@ module EtternaPackDownload =
 type EtternaArt() =
 
     let sprites = Dictionary<string, Sprite>()
+    let banner_strips = Dictionary<string, Sprite>()
+    let card_strips = Dictionary<string, Sprite>()
     let crisp = HashSet<string>()
     let requested = HashSet<string>()
     let mutable disposed = false
 
     /// True once the real artwork has arrived - until then only the 32 pixel preview is available
     member this.IsCrisp(key: string) : bool = crisp.Contains key
+
+    /// The artwork trimmed to a wide strip, for a page banner
+    member this.Banner(key: string) : Sprite option =
+        match banner_strips.TryGetValue key with
+        | true, sprite -> Some sprite
+        | _ -> None
+
+    /// The artwork trimmed to a card's shape
+    member this.Card(key: string) : Sprite option =
+        match card_strips.TryGetValue key with
+        | true, sprite -> Some sprite
+        | _ -> None
 
     member this.Get(key: string, webp_url: string, tiny_thumb: string) : Sprite option =
         match sprites.TryGetValue key with
@@ -138,7 +152,20 @@ type EtternaArt() =
                             if disposed then
                                 bitmap.Dispose()
                             else
-                                if is_crisp then crisp.Add key |> ignore
+                                if is_crisp then
+                                    crisp.Add key |> ignore
+
+                                    banner_strips.[key] <-
+                                        Sprite.upload_one
+                                            false
+                                            LinearSampling
+                                            (SpriteUpload.OfImage(key + "-banner", EtternaImages.crop_band 8.0f bitmap))
+
+                                    card_strips.[key] <-
+                                        Sprite.upload_one
+                                            false
+                                            LinearSampling
+                                            (SpriteUpload.OfImage(key + "-card", EtternaImages.crop_band 4.0f bitmap))
 
                                 sprites.[key] <- Sprite.upload_one false LinearSampling (SpriteUpload.OfImage(key, bitmap))
                         )
@@ -154,7 +181,15 @@ type EtternaArt() =
         for sprite in sprites.Values do
             Sprite.destroy sprite |> ignore
 
+        for sprite in banner_strips.Values do
+            Sprite.destroy sprite |> ignore
+
+        for sprite in card_strips.Values do
+            Sprite.destroy sprite |> ignore
+
         sprites.Clear()
+        banner_strips.Clear()
+        card_strips.Clear()
         crisp.Clear()
 
 /// The previews EtternaOnline inlines are 32 pixels wide, so they're only ever used as a soft glow
@@ -174,18 +209,19 @@ module ArtFill =
 
         Render.rect (bounds.SliceB(2.0f)) !*(Palette.MAIN.O1)
 
-    /// Full bleed artwork when it's real, otherwise a panel with a glow - never a stretched preview
-    let draw (bounds: Rect) (art: EtternaArt) (key: string) (sprite: Sprite option) : bool =
+    /// Full bleed artwork when it's real, otherwise a panel with a glow - never a stretched preview.
+    /// `band` should be the artwork trimmed to roughly this shape, `preview` is the tiny thumbnail
+    let draw (bounds: Rect) (art: EtternaArt) (key: string) (band: Sprite option) (preview: Sprite option) : bool =
         if art.IsCrisp key then
-            match sprite with
-            | Some sprite ->
-                Render.sprite bounds Color.White sprite
+            match band with
+            | Some band ->
+                Render.sprite bounds Color.White band
                 true
             | None ->
                 Render.rect bounds !*(Palette.DARK.O2)
                 false
         else
-            glow bounds sprite
+            glow bounds preview
             false
 
 /// A coloured pill, used for tags and keymode/msd badges
@@ -341,10 +377,10 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
 
         let art_key = sprintf "ETTERNA_PACK_%i" pack.id
 
-        let sprite =
+        let preview =
             art.Get(art_key, EtternaText.t pack.banner_path, EtternaText.t pack.bannerTinyThumb)
 
-        let full_bleed = ArtFill.draw bounds art art_key sprite
+        let full_bleed = ArtFill.draw bounds art art_key (art.Card art_key) preview
 
         if full_bleed then
             // the real banner is behind the text, so wash it dark on the left where the text sits
@@ -488,10 +524,10 @@ type EtternaSongCard(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: Ette
 
         Render.rect bounds (!*(if this.Focused then Palette.MAIN.O3 else Palette.MAIN.O2))
 
-        let sprite =
+        let preview =
             art.Get(art_key, EtternaText.t song.background, EtternaText.t song.backgroundTinyThumb)
 
-        ArtFill.draw art_bounds art art_key sprite |> ignore
+        ArtFill.draw art_bounds art art_key preview preview |> ignore
 
         CardOutline.draw bounds 2.0f (if this.Focused then !*(Palette.ACCENT) else !*(Palette.MAIN.O1))
 

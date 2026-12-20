@@ -292,6 +292,23 @@ module EtternaImages =
             Percyqaz.Common.Logging.Error "Couldn't decode a webp image: %O" err
             None
 
+    /// Trims artwork down to a wide strip without stretching it, so banners and cards keep the
+    /// shape of the original image instead of being squeezed into a letterbox
+    let crop_band (ratio: float32) (image: Bitmap) : Bitmap =
+        let height = int (float32 image.Width / ratio)
+
+        if height <= 0 || image.Height <= height then
+            image.Clone()
+        else
+            let top = (image.Height - height) / 2
+            let cropped = new Bitmap(image.Width, height)
+
+            for y in 0 .. height - 1 do
+                for x in 0 .. image.Width - 1 do
+                    cropped.[x, y] <- image.[x, top + y]
+
+            cropped
+
     /// Some hosts also keep the unconverted file around - if so the engine can read that itself
     let private decode_with_engine (bytes: byte[]) : Bitmap option =
         try

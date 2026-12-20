@@ -27,8 +27,8 @@ type private BannerView
         let bounds = this.Bounds
         let inner = bounds.Shrink(28.0f, 20.0f)
 
-        let sprite = art.Get(art_key, webp_url, tiny_thumb)
-        ArtFill.draw bounds art art_key sprite |> ignore
+        let preview = art.Get(art_key, webp_url, tiny_thumb)
+        ArtFill.draw bounds art art_key (art.Banner art_key) preview |> ignore
 
         // a wash from the bottom, where the text sits
         let bands = 8
@@ -188,13 +188,11 @@ type private SongArtInfoPanel(art: EtternaArt, pack: EtternaOnlinePack, song: Et
         let bounds = this.Bounds
         let inner = bounds.Shrink(6.0f, 6.0f)
 
+        let art_width =
+            min inner.Width (max 320.0f (min (inner.Height - 190.0f) 420.0f) * 1.82f)
+
         let art_bounds =
-            Rect.FromSize(
-                inner.Left,
-                inner.Top,
-                inner.Width,
-                max 80.0f (min (inner.Height - 150.0f) (inner.Width / 1.82f))
-            )
+            Rect.FromSize(inner.Left + (inner.Width - art_width) * 0.5f, inner.Top, art_width, art_width / 1.82f)
 
         Render.rect art_bounds !*(Palette.MAIN.O2)
 
@@ -336,6 +334,41 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
 
     override this.Title = EtternaText.t song.name
 
+/// A message shown in place of a list, wrapped to the space it's given so it can't run under the
+/// ratings panel beside it
+type private ListMessage(icon: string, message: string, subtitle: string) =
+    inherit StaticWidget(NodeType.None)
+
+    override this.Draw() : unit =
+        let bounds = this.Bounds
+
+        Text.draw_aligned(
+            Style.font,
+            icon,
+            72.0f,
+            bounds.CenterX,
+            bounds.CenterY - 130.0f,
+            Colors.text_greyout,
+            Alignment.CENTER
+        )
+
+        let mutable y = bounds.CenterY - 20.0f
+
+        for line in TextWrap.lines 20.0f (bounds.Width - 40.0f) message |> List.truncate 3 do
+            Text.draw_aligned(Style.font, line, 20.0f, bounds.CenterX, y, Colors.text_greyout, Alignment.CENTER)
+            y <- y + 28.0f
+
+        if subtitle <> "" then
+            Text.draw_aligned(
+                Style.font,
+                TextWrap.truncate 15.0f (bounds.Width - 40.0f) subtitle,
+                15.0f,
+                bounds.CenterX,
+                y + 10.0f,
+                Colors.text_greyout,
+                Alignment.CENTER
+            )
+
 /// The songs of a pack, fetched a page at a time
 type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
     inherit Page()
@@ -438,11 +471,15 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
                     InlaidButton(%"etterna_pack_browser.refresh", refresh)
                         .Icon(Icons.REFRESH_CW)
                         .Position(Position.ShrinkB(20.0f).SliceR(320.0f).SliceB(45.0f)),
-                    EmptyState(Icons.X, sprintf "%s (%s) - %s" %"etterna_pack_browser.error" error %"etterna_pack_browser.refresh_hint")
-                        .Position(Position.ShrinkT(200.0f).SliceT(120.0f))
+                    ListMessage(
+                        Icons.X,
+                        sprintf "%s (%s)" %"etterna_pack_browser.error" error,
+                        %"etterna_pack_browser.refresh_hint"
+                    )
+                        .Position(Position.ShrinkT(200.0f).ShrinkR(340.0f).ShrinkB(60.0f))
                         .Conditional(fun () -> error <> ""),
-                    EmptyState(Icons.MUSIC, %"etterna_pack_browser.no_songs")
-                        .Position(Position.ShrinkT(200.0f).SliceT(120.0f))
+                    ListMessage(Icons.MUSIC, %"etterna_pack_browser.no_songs", "")
+                        .Position(Position.ShrinkT(200.0f).ShrinkR(340.0f).ShrinkB(60.0f))
                         .Conditional(fun () -> error = "" && not loading && loaded_count = 0),
                     LoadingIndicator.Border(fun () -> loading)
                 )
