@@ -29,7 +29,7 @@ type private SkillsetDisplay() =
     let mutable msd: float32 option = None
     let mutable skills: (string * float32) array = [||]
     let mutable dan_label = "--"
-    let mutable dan_accent = Colors.text
+    let mutable dan_accent = Colors.white
     let mutable subtitle = ""
     let mutable note = ""
     let mutable title = ""
@@ -51,7 +51,7 @@ type private SkillsetDisplay() =
         skills <- [||]
         note <- ""
         dan_label <- "--"
-        dan_accent <- Colors.text
+        dan_accent <- Colors.white
 
         let bpm =
             match TimeArray.first info.Chart.BPM with
