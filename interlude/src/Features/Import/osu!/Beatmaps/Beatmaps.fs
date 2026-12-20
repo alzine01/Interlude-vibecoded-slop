@@ -236,27 +236,13 @@ type private BeatmapSearch =
         NextPage: unit -> unit
     }
 
-/// A page of settings, scrolled, like the options menu so it behaves the same way
-type private TallContent(height: float32, node_type: NodeType) =
-    inherit Container(node_type)
-
-    interface IHeight with
-        member this.Height = height
-
-    static member Create(end_row: int, child: Widget) : TallContent =
-        let h = float32 end_row * 0.5f * PAGE_ITEM_HEIGHT
-        TallContent(h, NodeType.Container(K(Some child))).With(child)
-
 /// The filters the mirrors can't apply for us, so they're applied to whatever has been loaded
 type BeatmapFilterPage() =
     inherit Page()
 
     override this.Content() : Widget =
-        let settings =
-            NavigationContainer
-                .Column()
-                .WrapNavigation(false)
-                .With(
+        page_container()
+            .With(
                     PageTextEntry(%"beatmap_browser.filter.artist", BeatmapFilters.artist).Pos(0),
                     PageSetting(
                         %"beatmap_browser.filter.keys",
@@ -287,13 +273,6 @@ type BeatmapFilterPage() =
                         .Pos(18),
                     PageButton(%"beatmap_browser.filter.reset", fun () -> BeatmapFilters.reset ()).Pos(21)
                 )
-
-        let scroll =
-            TallContent.Create(24, settings)
-            |> ScrollContainer
-            |> _.Position(Position.Shrink(PAGE_MARGIN_X, PAGE_MARGIN_Y).SliceL(PAGE_ITEM_WIDTH))
-
-        Container(NodeType.None).With(scroll) :> Widget
 
     override this.Title = %"beatmap_browser.filters"
 

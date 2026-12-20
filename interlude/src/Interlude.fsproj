@@ -217,6 +217,7 @@
     <Compile Include="Features\Skins\Elements\InputMeter.fs" />
     <Compile Include="Features\Skins\Elements\KeysPerSecond.fs" />
     <Compile Include="Features\Skins\Elements\CustomImage.fs" />
+    <Compile Include="Features\Play\Assists.fs" />
     <Compile Include="Features\Play\Shared.fs" />
     <Compile Include="Features\Play\PlayScreen.fs" />
     <Compile Include="Features\Play\MultiplayerScreen.fs" />

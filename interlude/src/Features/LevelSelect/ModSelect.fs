@@ -205,6 +205,14 @@ type private ModSelectPage(change_rate: Rate -> unit) =
                     .Help(Help.Info("gameplay.pacemaker"))
                     .Pos(19),
 
+                PageButton(
+                    %"gameplay.assists",
+                    fun () -> Interlude.Features.Play.AssistsOptionsPage().Show()
+                )
+                    .Icon(Icons.ACTIVITY)
+                    .Help(Help.Info("gameplay.assists"))
+                    .Pos(21),
+
                 PageSetting(
                     %"mods.mod_status",
                     Text(fun () ->

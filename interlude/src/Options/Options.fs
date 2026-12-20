@@ -187,6 +187,14 @@ type GameOptions =
         DanCalcEnabled: Setting<bool>
         DanCalcDebug: Setting<bool>
 
+        AssistTick: Setting<bool>
+        AssistTickSound: Setting<string>
+        AssistClaps: Setting<bool>
+        AssistClapSound: Setting<string>
+        AssistMetronome: Setting<bool>
+        AssistMetronomeSound: Setting<string>
+        AssistVolume: Setting.Bounded<float>
+
         OsuMount: Setting<MountedChartSource option>
         QuaverMount: Setting<MountedChartSource option>
         StepmaniaMount: Setting<MountedChartSource option>
@@ -266,6 +274,14 @@ type GameOptions =
             SelectedMods = Setting.simple Map.empty
             DanCalcEnabled = Setting.simple true
             DanCalcDebug = Setting.simple false
+
+            AssistTick = Setting.simple false
+            AssistTickSound = Setting.simple "click"
+            AssistClaps = Setting.simple false
+            AssistClapSound = Setting.simple "clap"
+            AssistMetronome = Setting.simple false
+            AssistMetronomeSound = Setting.simple "click"
+            AssistVolume = Setting.bounded (0.0, 1.0) 0.5
 
             OsuMount = Setting.simple None
             QuaverMount = Setting.simple None

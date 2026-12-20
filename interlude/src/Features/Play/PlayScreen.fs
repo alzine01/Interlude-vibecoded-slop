@@ -35,6 +35,9 @@ type PlayScreen =
         let scoring =
             ScoreProcessor.Create(ruleset, liveplay, info.WithMods, SelectedChart.rate.Value)
 
+        // tick/clap/metronome sounds, if the player has them on
+        let assists = Assists(info.Chart)
+
         let binds = options.GameplayBinds.[info.WithMods.Keys - 3]
         let mutable key_state = Bitmask.Empty
         let mutable liveplay_position = -Time.infinity
@@ -46,7 +49,12 @@ type PlayScreen =
         scoring.OnEvent.Add(fun h ->
             match h.Inner with
             | Hit d
-            | Hold d when not d.Missed -> stats_notes_hit <- stats_notes_hit + 1
+            | Hold d when not d.Missed ->
+                stats_notes_hit <- stats_notes_hit + 1
+
+                // rescoring a finished play replays every hit at once, which is not a note being hit
+                if not (liveplay :> ReplaySource).Finished then
+                    assists.NoteHit()
             | _ -> ()
         )
 
@@ -263,6 +271,8 @@ type PlayScreen =
 
                     this.State.Scoring.Update(liveplay_position)
                     liveplay_position <- max liveplay_position chart_time
+
+                    assists.Update now
 
                     if options.EnablePacemakerFailMidway.Value && pacemaker_state.IsFailedMidway(scoring) then
                         fail_midway this
