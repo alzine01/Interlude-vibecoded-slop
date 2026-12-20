@@ -190,24 +190,25 @@ type private SongChartsPanel(song: EtternaOnlineSong) =
             else max 1 (fits - 1)
 
         for difficulty in difficulties |> Array.take shown do
-            Text.draw_aligned(
-                Style.font,
-                TextWrap.truncate 16.0f (bounds.Width - 90.0f) (sprintf "%iK %s" difficulty.keys (EtternaText.t difficulty.name)),
-                16.0f,
-                bounds.Left,
-                y,
-                Colors.grey_1,
-                Alignment.LEFT
-            )
+            let name =
+                TextWrap.truncate 16.0f (bounds.Width - 200.0f) (sprintf "%iK %s" difficulty.keys (EtternaText.t difficulty.name))
+
+            Text.draw_aligned(Style.font, name, 16.0f, bounds.Left, y, Colors.grey_1, Alignment.LEFT)
+
+            // The rating sits beside the chart's name - at the right edge of this panel it landed on
+            // top of the pack ratings column beside it
+            let badge = Rect.FromSize(bounds.Left + Text.measure(Style.font, name) * 16.0f + 14.0f, y - 1.0f, 74.0f, 22.0f)
+            Render.rect badge Colors.shadow_1.O3
+            CardOutline.draw badge 1.0f !*(Palette.MAIN.O1)
 
             Text.draw_aligned(
                 Style.font,
                 sprintf "%.2f" difficulty.msd,
-                16.0f,
-                bounds.Right,
-                y,
+                15.0f,
+                badge.CenterX,
+                badge.CenterY - 8.0f,
                 EtternaColours.of_msd difficulty.msd,
-                Alignment.RIGHT
+                Alignment.CENTER
             )
 
             y <- y + row_height
