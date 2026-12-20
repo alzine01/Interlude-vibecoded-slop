@@ -504,7 +504,7 @@ type EtternaSongCard(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: Ette
     let author = EtternaText.t song.author
     let art_key = sprintf "ETTERNA_SONG_%i" song.id
 
-    static member HEIGHT = 104.0f
+    static member HEIGHT = 190.0f
 
     override this.Init(parent: Widget) : unit =
         this.Add(MouseListener().Button(this))
@@ -518,52 +518,44 @@ type EtternaSongCard(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: Ette
         base.Draw()
 
         let bounds = this.Bounds
-        let art_width = bounds.Height * 1.6f
-        let art_bounds = Rect.FromSize(bounds.Left, bounds.Top, art_width, bounds.Height)
-        let inner = Rect.FromSize(art_bounds.Right + 16.0f, bounds.Top, bounds.Width - art_width - 32.0f, bounds.Height)
+        let inner = bounds.Shrink(24.0f, 16.0f)
+        let text_width = inner.Width - 150.0f
 
-        Render.rect bounds (!*(if this.Focused then Palette.MAIN.O3 else Palette.MAIN.O2))
+        Render.rect bounds !*(Palette.DARK.O1)
 
-        let preview =
-            art.Get(art_key, EtternaText.t song.background, EtternaText.t song.backgroundTinyThumb)
+        // the song's art fills the card, washed dark on the left so the text always reads
+        let preview = art.Get(art_key, EtternaText.t song.background, EtternaText.t song.backgroundTinyThumb)
+        ArtFill.draw bounds art art_key (art.Card art_key) preview |> ignore
 
-        ArtFill.draw art_bounds art art_key preview preview |> ignore
+        let bands = 8
+        let band_width = bounds.Width * 0.7f / float32 bands
+        let intensity = if this.Focused then 150 else 190
+
+        for i in 0 .. bands - 1 do
+            Render.rect
+                (Rect.FromSize(bounds.Left + band_width * float32 i, bounds.Top, band_width + 1.0f, bounds.Height))
+                (Palette.shadow (max 0 (intensity - 20 * i)))
+
+        Render.rect (bounds.SliceB(50.0f)) (Palette.shadow (if this.Focused then 40 else 70))
 
         CardOutline.draw bounds 2.0f (if this.Focused then !*(Palette.ACCENT) else !*(Palette.MAIN.O1))
 
-        let badge_text =
-            match best_msd with
-            | Some msd -> sprintf "%iK: %.2f" keymode msd
-            | None -> sprintf "%iK" keymode
-
-        let badge_width = Pill.width 15.0f badge_text
-        let badge = Rect.FromSize(bounds.Right - badge_width - 18.0f, bounds.Top + 16.0f, badge_width, 26.0f)
-
-        let msd_color =
-            match best_msd with
-            | Some msd -> EtternaColours.of_msd msd
-            | None -> Colors.grey_2
-
-        Pill.draw badge (Colors.shadow_2.O3) (msd_color.O3) badge_text msd_color
-
-        let text_width = inner.Width - badge_width - 30.0f
-
         Text.draw_aligned(
             Style.font,
-            TextWrap.truncate 20.0f text_width title,
-            20.0f,
+            TextWrap.truncate 24.0f text_width title,
+            24.0f,
             inner.Left,
-            inner.Top + 12.0f,
+            inner.Top,
             Colors.white,
             Alignment.LEFT
         )
 
         Text.draw_aligned(
             Style.font,
-            TextWrap.truncate 15.0f text_width (sprintf "%s %s" %"etterna_pack_browser.card.by" artist),
-            15.0f,
+            TextWrap.truncate 16.0f text_width (sprintf "%s %s" %"etterna_pack_browser.card.by" artist),
+            16.0f,
             inner.Left,
-            inner.Top + 38.0f,
+            inner.Top + 32.0f,
             Colors.grey_1,
             Alignment.LEFT
         )
@@ -574,24 +566,42 @@ type EtternaSongCard(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: Ette
                 TextWrap.truncate 14.0f text_width (sprintf "%s %s" %"etterna_pack_browser.card.steps_by" author),
                 14.0f,
                 inner.Left,
-                inner.Top + 58.0f,
+                inner.Top + 56.0f,
                 Colors.grey_2,
                 Alignment.LEFT
             )
 
+        // the difficulty badge in the corner, colour coded like on EtternaOnline
+        let badge_text =
+            match best_msd with
+            | Some msd -> sprintf "%iK: %.2f" keymode msd
+            | None -> sprintf "%iK" keymode
+
+        let badge_width = Pill.width 15.0f badge_text
+
+        let badge =
+            Rect.FromSize(bounds.Right - badge_width - 20.0f, bounds.Bottom - 46.0f, badge_width, 28.0f)
+
+        let msd_color =
+            match best_msd with
+            | Some msd -> EtternaColours.of_msd msd
+            | None -> Colors.grey_2
+
+        Pill.draw badge (Colors.shadow_2.O3) (msd_color.O3) badge_text msd_color
+
         let mutable x = inner.Left
-        let stats_y = inner.Bottom - 22.0f
+        let stats_y = inner.Bottom - 24.0f
 
         let stat (text: string) (color: Color) =
-            Text.draw_aligned(Style.font, text, 13.0f, x, stats_y, color, Alignment.LEFT)
-            x <- x + Text.measure(Style.font, text) * 13.0f + 18.0f
+            Text.draw_aligned(Style.font, text, 14.0f, x, stats_y, color, Alignment.LEFT)
+            x <- x + Text.measure(Style.font, text) * 14.0f + 20.0f
 
-        stat (sprintf "%s %s" Icons.PLAY (song.play_count.ToString "N0")) Colors.grey_2
+        stat (sprintf "%s %s" Icons.PLAY (song.play_count.ToString "N0")) Colors.grey_1
 
         if length <> "" then
-            stat (sprintf "%s %s" Icons.CLOCK length) Colors.grey_2
+            stat (sprintf "%s %s" Icons.CLOCK length) Colors.grey_1
 
         if bpm <> "" then
-            stat (sprintf "%s %s" Icons.ACTIVITY bpm) Colors.grey_2
+            stat (sprintf "%s %s" Icons.ACTIVITY bpm) Colors.grey_1
 
     member this.Song = song
