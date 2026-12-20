@@ -82,12 +82,13 @@ module Themes =
         for id in missing_textures do
             Sprites.add true id (Texture.create_default_sprite atlas)
 
+        // every sound in a theme is an interface sound, so it follows the interface volume
         for id in Theme.SOUNDS do
             match current.GetSound(id) with
-            | Some stream -> SoundEffect.FromStream(id, stream) |> Sounds.add id
+            | Some stream -> SoundEffect.FromStream(id, stream, true) |> Sounds.add id
             | None ->
                 match loaded.["*default"].GetSound id with
-                | Some stream -> SoundEffect.FromStream(id, stream) |> Sounds.add id
+                | Some stream -> SoundEffect.FromStream(id, stream, true) |> Sounds.add id
                 | None -> failwithf "Failed to load sound '%s' from *default" id
 
         if current_config.AlwaysUseDefaultAccentColor then

@@ -77,7 +77,7 @@ module Transitions =
             Math.Clamp((if inbound then in_timer.Progress else 1.0 - out_timer.Progress), 0.0, 1.0)
 
         if transition_type = EnterGameplayFadeAudio then
-            Audio.change_volume(options.AudioVolume.Value * (1.0 - amount), options.AudioVolume.Value * (1.0 - amount))
+            Audio.change_volume(1.0 - amount, 1.0 - amount)
 
         draw_internal transition_type inbound (float32 amount) (bounds.Expand(1.0f))
 
@@ -110,6 +110,6 @@ module Transitions =
                     current <- None
 
                     if transition_type = EnterGameplayFadeAudio then
-                        Audio.change_volume(options.AudioVolume.Value, options.AudioVolume.Value)
+                        Audio.change_volume(1.0, 1.0)
                 )
             ]

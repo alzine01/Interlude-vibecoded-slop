@@ -158,6 +158,10 @@ type GameOptions =
         VisualOffset: Setting.Bounded<GameplayTime>
         AudioOffset: Setting.Bounded<GameplayTime>
         AudioVolume: Setting.Bounded<float>
+        MusicVolume: Setting.Bounded<float>
+        EffectVolume: Setting.Bounded<float>
+        UiVolume: Setting.Bounded<float>
+        UnfocusedVolume: Setting.Bounded<float>
         AudioPitchRatesDown: Setting<bool>
         AudioPitchRatesUp: Setting<bool>
         MenusMuffleSong: Setting<bool>
@@ -235,6 +239,10 @@ type GameOptions =
             AudioOffset =
                 0.0f<ms / rate> |> Setting.bounded(-500.0f<ms / rate>, 500.0f<ms / rate>) |> Setting.roundf_uom 0
             AudioVolume = Setting.bounded (0.0, 1.0) 0.05
+            MusicVolume = Setting.bounded (0.0, 1.0) 1.0
+            EffectVolume = Setting.bounded (0.0, 1.0) 1.0
+            UiVolume = Setting.bounded (0.0, 1.0) 1.0
+            UnfocusedVolume = Setting.bounded (0.0, 1.0) 0.3
             AudioPitchRatesDown = Setting.simple true
             AudioPitchRatesUp = Setting.simple true
             MenusMuffleSong = Setting.simple true

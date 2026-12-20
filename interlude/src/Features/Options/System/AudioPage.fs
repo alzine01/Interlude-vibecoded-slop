@@ -13,8 +13,37 @@ type AudioPage() =
     static member AudioVolume() : PageSetting =
         PageSetting(
             %"system.audiovolume",
-            Slider.Percent(options.AudioVolume |> Setting.trigger(fun v -> Audio.change_volume(v, v)) |> Setting.f32)
+            Slider.Percent(options.AudioVolume |> Setting.trigger(fun _ -> Sound.apply_volumes ()) |> Setting.f32)
         )
+            .Help(Help.Info("system.audiovolume"))
+
+    static member MusicVolume() : PageSetting =
+        PageSetting(
+            %"system.musicvolume",
+            Slider.Percent(options.MusicVolume |> Setting.trigger(fun _ -> Sound.apply_volumes ()) |> Setting.f32)
+        )
+            .Help(Help.Info("system.musicvolume"))
+
+    static member EffectVolume() : PageSetting =
+        PageSetting(
+            %"system.effectvolume",
+            Slider.Percent(options.EffectVolume |> Setting.trigger(fun _ -> Sound.apply_volumes ()) |> Setting.f32)
+        )
+            .Help(Help.Info("system.effectvolume"))
+
+    static member UiVolume() : PageSetting =
+        PageSetting(
+            %"system.uivolume",
+            Slider.Percent(options.UiVolume |> Setting.trigger(fun _ -> Sound.apply_volumes ()) |> Setting.f32)
+        )
+            .Help(Help.Info("system.uivolume"))
+
+    static member UnfocusedVolume() : PageSetting =
+        PageSetting(
+            %"system.unfocusedvolume",
+            Slider.Percent(options.UnfocusedVolume |> Setting.trigger(fun _ -> Sound.apply_volumes ()) |> Setting.f32)
+        )
+            .Help(Help.Info("system.unfocusedvolume"))
 
     static member AudioDevice() : PageSetting =
         PageSetting(
@@ -75,13 +104,17 @@ type AudioPage() =
         page_container()
             .With(
                 AudioPage.AudioVolume().Pos(0),
-                AudioPage.AudioDevice().Pos(2),
-                AudioPage.RatesChangePitchDown().Pos(5),
-                AudioPage.RatesChangePitchUp().Pos(7),
-                AudioPage.MenusMuffleSong().Pos(9),
-                AudioPage.CrossfadeEnabled().Pos(11),
-                AudioPage.AudioOffset().Pos(14),
-                AudioPage.AutomaticOffset().Pos(16)
+                AudioPage.MusicVolume().Pos(2),
+                AudioPage.EffectVolume().Pos(4),
+                AudioPage.UiVolume().Pos(6),
+                AudioPage.UnfocusedVolume().Pos(8),
+                AudioPage.AudioDevice().Pos(11),
+                AudioPage.RatesChangePitchDown().Pos(14),
+                AudioPage.RatesChangePitchUp().Pos(16),
+                AudioPage.MenusMuffleSong().Pos(18),
+                AudioPage.CrossfadeEnabled().Pos(20),
+                AudioPage.AudioOffset().Pos(23),
+                AudioPage.AutomaticOffset().Pos(25)
             )
 
     override this.Title = Icons.SPEAKER + " " + %"system.audio"

@@ -51,8 +51,22 @@ module SearchResults =
                 yield SystemPage.VideoMode(), 2, 0, PageWidth.Normal
                 yield SystemPage.LetterboxResolution(), 2, 3, PageWidth.Normal
 
-            if token_match tokens [| %"system.audiovolume" |] then
+            if
+                token_match
+                    tokens
+                    [|
+                        %"system.audiovolume"
+                        %"system.musicvolume"
+                        %"system.effectvolume"
+                        %"system.uivolume"
+                        %"system.unfocusedvolume"
+                    |]
+            then
                 yield AudioPage.AudioVolume()
+                yield AudioPage.MusicVolume()
+                yield AudioPage.EffectVolume()
+                yield AudioPage.UiVolume()
+                yield AudioPage.UnfocusedVolume()
 
             if token_match tokens [| %"system.audiodevice" |] then
                 yield AudioPage.AudioDevice()

@@ -8,6 +8,7 @@ open Percyqaz.Flux.Windowing
 open Prelude
 open Prelude.Charts
 open Prelude.Mods
+open Prelude.Gameplay.Rulesets
 open Prelude.Gameplay.Scoring
 open Prelude.Data.UserDatabase
 open Prelude.Calculator
@@ -45,12 +46,29 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
         else
             sprintf "%iK" score_info.WithMods.Keys
 
+    /// Etterna works a score's SSR out at the judge-4 wife percentage, whatever ruleset it was played
+    /// on - passing Interlude's own accuracy here (which follows the selected ruleset) made SSR wrong
+    let ssr_goal =
+        try
+            let scoring =
+                ScoreProcessor.ProcessEntireReplay(Wife3.create 4, score_info.Replay, score_info.WithMods, score_info.Rate)
+
+            let goal = scoring.Accuracy
+
+            if System.Double.IsNaN goal || System.Double.IsInfinity goal then
+                score_info.Accuracy
+            else
+                System.Math.Clamp(goal, 0.0, 1.0)
+        with err ->
+            Logging.Debug "Couldn't rescan this score with wife3 for SSR: %O" err
+            score_info.Accuracy
+
     do
         let mods_for_msd = Map.remove "mirror" score_info.WithMods.ModsSelected
         let note_data = (ModState.apply mods_for_msd score_info.Chart).ToNoteData()
 
         async {
-            let msd = MinaCalcRating.calculate score_info.Rate note_data score_info.Accuracy
+            let msd = MinaCalcRating.calculate score_info.Rate note_data ssr_goal
 
             let fallback_msd =
                 if msd.IsNone then
@@ -63,7 +81,7 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                 | Some scores ->
                     msd_label <- sprintf "MSD %.1f" scores.Overall
                     ssr_label <-
-                        if score_info.IsFailed || score_info.Accuracy < 0.0 then
+                        if score_info.IsFailed || ssr_goal <= 0.0 || scores.SsrOverall <= 0.0f then
                             "SSR --"
                         else
                             sprintf "SSR %.1f" scores.SsrOverall

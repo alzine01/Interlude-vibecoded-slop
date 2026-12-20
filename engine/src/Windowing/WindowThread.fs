@@ -269,6 +269,8 @@ module WindowThread =
     let private focus_callback (_: nativeptr<Window>) (focused: bool) =
         is_focused <- focused
         if should_disable_windows_key() then WindowsKey.disable() else WindowsKey.enable()
+        // alt-tabbing ducks the volume, so it doesn't drown out whatever else you're doing
+        GameThread.defer (fun () -> Audio.set_focused focused)
 
     let private focus_callback_d = GLFWCallbacks.WindowFocusCallback(focus_callback)
 

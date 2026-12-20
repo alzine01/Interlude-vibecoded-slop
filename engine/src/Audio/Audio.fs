@@ -59,9 +59,53 @@ module Audio =
         update_waveform elapsed_ms
         Song.Update(elapsed_ms)
 
-    let change_volume (fx_volume: float, song_volume: float) =
-        Bass.GlobalSampleVolume <- int(fx_volume * MAX_VOLUME) |> max 0
-        Bass.GlobalStreamVolume <- int(song_volume * MAX_VOLUME) |> max 0
+    (*
+        Volume mixing
+
+        Master volume scales everything. On top of it, music, effects and interface sounds each have
+        their own level, so turning the UI down doesn't turn the songs down with it. Screen transitions
+        fade the audio out and back in on top of all of that, and the whole mix is ducked when the
+        window loses focus (the level it ducks to is a setting).
+    *)
+
+    let mutable private master_volume = 1.0
+    let mutable private music_level = 1.0
+    let mutable private effects_level = 1.0
+    let mutable private ui_level = 1.0
+    let mutable private unfocused_scale = 1.0
+    let mutable private focused = true
+    let mutable private fx_fade = 1.0
+    let mutable private song_fade = 1.0
+
+    let private apply_volume () =
+        let focus = if focused then 1.0 else unfocused_scale
+        Bass.GlobalSampleVolume <- int (master_volume * fx_fade * focus * MAX_VOLUME) |> max 0
+        Bass.GlobalStreamVolume <- int (master_volume * music_level * song_fade * focus * MAX_VOLUME) |> max 0
+        SoundEffectLevel.effects <- effects_level
+        SoundEffectLevel.ui <- ui_level
+
+    /// Master, music, effects and interface volumes - each 0 to 1
+    let set_levels (master: float) (music: float) (effects: float) (ui: float) =
+        master_volume <- Math.Clamp(master, 0.0, 1.0)
+        music_level <- Math.Clamp(music, 0.0, 1.0)
+        effects_level <- Math.Clamp(effects, 0.0, 1.0)
+        ui_level <- Math.Clamp(ui, 0.0, 1.0)
+        apply_volume ()
+
+    /// How loud everything should be while the window isn't focused, 0 to 1
+    let set_unfocused_scale (scale: float) =
+        unfocused_scale <- Math.Clamp(scale, 0.0, 1.0)
+        apply_volume ()
+
+    let set_focused (is_focused: bool) =
+        focused <- is_focused
+        apply_volume ()
+
+    /// A 0 to 1 multiplier used by screen transitions to fade the audio out and back in
+    let change_volume (fx_fade_factor: float, song_fade_factor: float) =
+        fx_fade <- Math.Clamp(fx_fade_factor, 0.0, 1.0)
+        song_fade <- Math.Clamp(song_fade_factor, 0.0, 1.0)
+        apply_volume ()
 
     let private current_device_changed_ev = Event<unit>()
     let current_device_changed = current_device_changed_ev.Publish

@@ -83,6 +83,7 @@
     <Compile Include="UI\Help.fs" />
     <Compile Include="UI\Screen\Logo.fs" />
     <Compile Include="UI\Screen\Background.fs" />
+    <Compile Include="UI\Sound.fs" />
     <Compile Include="UI\Screen\Transitions.fs" />
     <Compile Include="UI\Screen\Screen.fs" />
     <Compile Include="UI\Menu\VolumeSlider.fs" />

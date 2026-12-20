@@ -64,7 +64,7 @@ module Startup =
                 LevelSelectScreen()
             |]
 
-        Audio.change_volume(options.AudioVolume.Value, options.AudioVolume.Value)
+        Sound.apply_volumes ()
         Song.DownRatesChangePitch <- options.AudioPitchRatesDown.Value
         Song.UpRatesChangePitch <- options.AudioPitchRatesUp.Value
 

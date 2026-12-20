@@ -14,7 +14,7 @@ type VolumeSlider() =
     let slider = Animation.Fade(0.0f)
 
     let volume =
-        options.AudioVolume |> Setting.trigger(fun v -> Audio.change_volume(v, v))
+        options.AudioVolume |> Setting.trigger(fun _ -> Sound.apply_volumes ())
 
     override this.Update(elapsed_ms: float, moved: bool) : unit =
         base.Update(elapsed_ms, moved)

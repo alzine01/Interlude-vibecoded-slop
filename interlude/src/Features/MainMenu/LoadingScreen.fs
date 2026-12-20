@@ -70,7 +70,7 @@ type LoadingScreen(post_init_thunk: unit -> unit) =
 
     override this.OnExit _ =
         if not closing then
-            Audio.change_volume(options.AudioVolume.Value, options.AudioVolume.Value)
+            Audio.change_volume(1.0, 1.0)
 
     override this.Update(elapsed_ms: float, moved: bool) : unit =
         base.Update(elapsed_ms, moved)
@@ -78,7 +78,7 @@ type LoadingScreen(post_init_thunk: unit -> unit) =
         animation.Update(elapsed_ms)
         background_fade.Update(elapsed_ms)
 
-        Audio.change_volume(options.AudioVolume.Value, options.AudioVolume.Value * float audio_fade.Value)
+        Audio.change_volume(1.0, float audio_fade.Value)
 
     override this.Draw() : unit =
         let alpha =
