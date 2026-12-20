@@ -281,7 +281,7 @@ module EtternaImages =
                 if isNull rgba then
                     None
                 else
-                    let pixels = rgba.Bytes.ToArray()
+                    let pixels: byte array = rgba.Bytes
                     rgba.Dispose()
 
                     if pixels.Length < width * height * 4 then
