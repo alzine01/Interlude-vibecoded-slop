@@ -196,7 +196,7 @@ module private Pill =
     let draw (bounds: Rect) (fill: Color) (outline: Color) (text: string) (text_color: Color) : unit =
         Render.rect bounds fill
         CardOutline.draw bounds 1.0f outline
-        Text.draw_aligned(Style.font, text, 15.0f, bounds.CenterX, bounds.Top + 5.0f, text_color, Alignment.CENTER)
+        Text.draw_aligned(Style.font, text, 15.0f, bounds.CenterX, bounds.CenterY - 8.0f, text_color, Alignment.CENTER)
 
 /// The download state of a pack, shown in the corner of its card
 module PackStatus =
@@ -221,7 +221,7 @@ module PackStatus =
              | EtternaDownloadStatus.NotDownloaded -> Colors.grey_2.O2
              | _ -> colour.O3)
 
-        Text.draw_aligned(Style.font, label, 15.0f, bounds.CenterX, bounds.CenterY - 11.0f, colour, Alignment.CENTER)
+        Text.draw_aligned(Style.font, label, 15.0f, bounds.CenterX, bounds.CenterY - 8.0f, colour, Alignment.CENTER)
 
 /// A dark wash behind a page's content, so the page reads clearly over the menu behind it
 type EtternaPageBackdrop(child: Widget) as this =
@@ -272,7 +272,7 @@ type PackDownloadButton(pack: EtternaOnlinePack) as this =
             1.5f
             (if this.Focused then !*(Palette.ACCENT) else Colors.grey_2.O2)
 
-        Text.draw_aligned(Style.font, label, 15.0f, bounds.CenterX, bounds.CenterY - 11.0f, colour, Alignment.CENTER)
+        Text.draw_aligned(Style.font, label, 15.0f, bounds.CenterX, bounds.CenterY - 8.0f, colour, Alignment.CENTER)
 
         match EtternaPackDownload.status pack.id with
         | EtternaDownloadStatus.Downloading ->
@@ -336,8 +336,8 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
         base.Draw()
 
         let bounds = this.Bounds
-        let inner = bounds.Shrink(22.0f, 16.0f)
-        let text_width = inner.Width - 120.0f
+        let inner = bounds.Shrink(24.0f, 18.0f)
+        let text_width = inner.Width - 130.0f
 
         let art_key = sprintf "ETTERNA_PACK_%i" pack.id
 
@@ -367,7 +367,7 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
             TextWrap.truncate 24.0f text_width (EtternaText.t pack.name),
             24.0f,
             inner.Left,
-            inner.Top,
+            inner.Top + 2.0f,
             Colors.white,
             Alignment.LEFT
         )
@@ -385,7 +385,7 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
                 Icons.PLAY
                 (pack.play_count.ToString "N0")
 
-        Text.draw_aligned(Style.font, stats_line, 16.0f, inner.Left, inner.Top + 34.0f, Colors.grey_1, Alignment.LEFT)
+        Text.draw_aligned(Style.font, stats_line, 16.0f, inner.Left, inner.Top + 40.0f, Colors.grey_1, Alignment.LEFT)
 
         if pack.song_count > 0 then
             Text.draw_aligned(
@@ -393,14 +393,15 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
                 sprintf "%s %i" Icons.MUSIC pack.song_count,
                 14.0f,
                 inner.Left,
-                inner.Top + 58.0f,
+                inner.Top + 64.0f,
                 Colors.grey_2,
                 Alignment.LEFT
             )
 
-        // tags along the bottom-left, size and download state on the right
+        // tags along the bottom-left, size and download state on the right, sharing one row height
+        let row_height = 30.0f
+        let row_top = inner.Bottom - row_height
         let mutable x = inner.Left
-        let tag_y = inner.Bottom - 30.0f
 
         for tag in tags |> List.truncate 4 do
             let label = "#" + tag
@@ -408,7 +409,7 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
 
             if x + width < bounds.Right - 210.0f then
                 Pill.draw
-                    (Rect.FromSize(x, tag_y, width, 24.0f))
+                    (Rect.FromSize(x, row_top, width, row_height))
                     (Colors.cyan.O2)
                     (Colors.cyan_accent.O3)
                     label
@@ -419,7 +420,7 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
         let status_label, _ = PackStatus.label_and_colour pack.id
         let status_width = max 76.0f (Pill.width 15.0f status_label)
 
-        status_area <- Rect.FromSize(bounds.Right - status_width - 18.0f, tag_y - 2.0f, status_width, 28.0f)
+        status_area <- Rect.FromSize(bounds.Right - status_width - 22.0f, row_top, status_width, row_height)
         PackStatus.draw status_area pack.id
 
         let size = EtternaText.t pack.size
@@ -429,8 +430,8 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
                 Style.font,
                 size,
                 14.0f,
-                bounds.Right - 18.0f,
-                tag_y - 24.0f,
+                bounds.Right - 22.0f,
+                row_top - 24.0f,
                 Colors.grey_2,
                 Alignment.RIGHT
             )

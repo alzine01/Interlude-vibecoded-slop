@@ -606,7 +606,9 @@ type BeatmapDifficultyRow
 
     let keymode = int beatmap.cs
     let stars = beatmap.difficulty_rating
-    let badge_text = sprintf "%iK: %.2f" keymode stars
+    // osu! has no MSD ratings, so its rows show a plain star rating - the keymode gets its own pill
+    let badge_text = sprintf "%s %.2f" Icons.STAR stars
+    let keymode_text = sprintf "%iK" keymode
 
     static member HEIGHT = 96.0f
 
@@ -650,7 +652,16 @@ type BeatmapDifficultyRow
         CardChrome.outline badge 1.0f (badge_colour.O3)
         Text.draw_aligned(Style.font, badge_text, 15.0f, badge.CenterX, badge.Top + 5.0f, badge_colour, Alignment.CENTER)
 
-        let text_width = inner.Width - badge_width - 40.0f
+        let keymode_width = Text.measure(Style.font, keymode_text) * 14.0f + 20.0f
+
+        let keymode_pill =
+            Rect.FromSize(badge.Left - keymode_width - 8.0f, badge.Top, keymode_width, 26.0f)
+
+        Render.rect keymode_pill Colors.shadow_2.O3
+        CardChrome.outline keymode_pill 1.0f Colors.grey_2.O2
+        Text.draw_aligned(Style.font, keymode_text, 14.0f, keymode_pill.CenterX, keymode_pill.Top + 5.0f, Colors.grey_1, Alignment.CENTER)
+
+        let text_width = inner.Width - badge_width - keymode_width - 48.0f
 
         Text.draw_aligned(
             Style.font,
@@ -693,7 +704,12 @@ type BeatmapDifficultyRow
         let status_width = max 40.0f (Text.measure(Style.font, status_text) * 14.0f + 20.0f)
 
         let status =
-            Rect.FromSize(bounds.Right - badge_width - status_width - 28.0f, bounds.Top + 16.0f, status_width, 26.0f)
+            Rect.FromSize(
+                bounds.Right - badge_width - keymode_width - status_width - 36.0f,
+                bounds.Top + 16.0f,
+                status_width,
+                26.0f
+            )
 
         Render.rect status Colors.shadow_2.O2
         CardChrome.outline status 1.0f Colors.grey_2.O2
