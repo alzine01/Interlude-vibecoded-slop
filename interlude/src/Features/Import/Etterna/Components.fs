@@ -138,13 +138,13 @@ type EtternaArt() =
         | true, sprite -> Some sprite
         | _ -> None
 
-    member this.Get(key: string, webp_url: string, tiny_thumb: string) : Sprite option =
+    member this.Get(key: string, urls: string list, tiny_thumb: string) : Sprite option =
         match sprites.TryGetValue key with
         | true, sprite -> Some sprite
         | _ ->
             if not disposed && requested.Add key then
                 async {
-                    let! loaded = EtternaImages.load webp_url tiny_thumb
+                    let! loaded = EtternaImages.load urls tiny_thumb
 
                     match loaded with
                     | Some(bitmap, is_crisp) ->
@@ -401,7 +401,11 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
         let art_key = sprintf "ETTERNA_PACK_%i" pack.id
 
         let preview =
-            art.Get(art_key, EtternaText.t pack.banner_path, EtternaText.t pack.bannerTinyThumb)
+            art.Get(
+                art_key,
+                EtternaOnline.image_candidates pack.banner_path pack.bannerSrcSet,
+                EtternaText.t pack.bannerTinyThumb
+            )
 
         let full_bleed = ArtFill.draw bounds art art_key (art.Card art_key) preview
 
@@ -541,7 +545,12 @@ type EtternaSongCard(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: Ette
         Render.rect bounds !*(Palette.DARK.O1)
 
         // the song's art fills the card, washed dark on the left so the text always reads
-        let preview = art.Get(art_key, EtternaText.t song.background, EtternaText.t song.backgroundTinyThumb)
+        let preview =
+            art.Get(
+                art_key,
+                EtternaOnline.image_candidates song.background song.backgroundSrcSet,
+                EtternaText.t song.backgroundTinyThumb
+            )
         ArtFill.draw bounds art art_key (art.Card art_key) preview |> ignore
 
         let intensity = if this.Focused then 150 else 190

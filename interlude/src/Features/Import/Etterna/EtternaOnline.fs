@@ -47,6 +47,8 @@ type EtternaOnlinePack =
         [<Json.Optional>]
         bannerTinyThumb: string
         [<Json.Optional>]
+        bannerSrcSet: string
+        [<Json.Optional>]
         download: string
     }
 
@@ -95,9 +97,13 @@ type EtternaOnlineSong =
         [<Json.Optional>]
         backgroundTinyThumb: string
         [<Json.Optional>]
+        backgroundSrcSet: string
+        [<Json.Optional>]
         banner_path: string
         [<Json.Optional>]
         bannerTinyThumb: string
+        [<Json.Optional>]
+        bannerSrcSet: string
         [<Json.Optional>]
         difficulties: EtternaOnlineDifficulty array
         [<Json.Optional>]
@@ -207,6 +213,31 @@ module EtternaOnline =
             (if descending then "-" else "")
             sort
             (if query = "" then "" else "&filter[search]=" + System.Net.WebUtility.UrlEncode(query))
+
+    /// Pulls the first served url out of a srcset like "https://…512_160.webp 512w, data:… 32w"
+    let private srcset_url (srcset: string) : string =
+        match srcset.IndexOf "http" with
+        | -1 -> ""
+        | i ->
+            let rest = srcset.Substring i
+
+            match rest.IndexOf " " with
+            | -1 -> rest
+            | j -> rest.Substring(0, j)
+
+    /// The places a piece of artwork might live - the main conversion file can be missing while the
+    /// responsive variant is still there, so both are worth trying
+    let image_candidates (path: string) (srcset: string) : string list =
+        let main = EtternaText.t path
+        let responsive = EtternaText.t srcset |> srcset_url
+
+        [
+            if main <> "" then
+                yield main
+
+            if responsive <> "" && responsive <> main then
+                yield responsive
+        ]
 
     let songs_url (pack_id: int) (page: int) : string =
         sprintf "%s/packs/%i/songs?page=%i&limit=50" api pack_id (page + 1)
@@ -347,33 +378,34 @@ module EtternaImages =
     /// Decodes the full size artwork, falling back to the inline preview if that's all there is.
     /// The flag says whether the result is the real image or just the 32 pixel preview, because
     /// the preview can't be blown up to fill a card without looking like mush
-    let load (url: string) (tiny_thumb: string) : Async<(Bitmap * bool) option> =
+    let load (urls: string list) (tiny_thumb: string) : Async<(Bitmap * bool) option> =
         let preview () =
             EtternaOnline.bitmap_from_tiny_thumb tiny_thumb |> Option.map(fun bitmap -> bitmap, false)
 
         async {
-            if url <> "" && not (isNull url) then
+            let mutable decoded = None
+            let mutable remaining = urls |> List.filter(fun url -> url <> "" && not (isNull url))
+
+            while decoded.IsNone && not remaining.IsEmpty do
+                let url = remaining.Head
+                remaining <- remaining.Tail
                 let! bytes = download url
 
                 match bytes with
                 | Some bytes ->
                     match webp_to_bitmap bytes with
-                    | Some bitmap -> return Some(bitmap, true)
+                    | Some bitmap -> decoded <- Some bitmap
                     | None ->
-                        let mutable crisp = None
-
                         for alternate in alternate_urls url do
-                            if crisp.IsNone then
+                            if decoded.IsNone then
                                 let! alternate_bytes = download alternate
 
                                 match alternate_bytes with
-                                | Some alternate_bytes -> crisp <- decode_with_engine alternate_bytes
+                                | Some alternate_bytes -> decoded <- decode_with_engine alternate_bytes
                                 | None -> ()
+                | None -> ()
 
-                        match crisp with
-                        | Some bitmap -> return Some(bitmap, true)
-                        | None -> return preview ()
-                | None -> return preview ()
-            else
-                return preview ()
+            match decoded with
+            | Some bitmap -> return Some(bitmap, true)
+            | None -> return preview ()
         }

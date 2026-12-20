@@ -16,7 +16,7 @@ type private BannerView
     (
         art: EtternaArt,
         art_key: string,
-        webp_url: string,
+        urls: string list,
         tiny_thumb: string,
         title: string,
         subtitle: string,
@@ -29,7 +29,7 @@ type private BannerView
         let bounds = this.Bounds
         let inner = bounds.Shrink(28.0f, 20.0f)
 
-        let preview = art.Get(art_key, webp_url, tiny_thumb)
+        let preview = art.Get(art_key, urls, tiny_thumb)
         ArtFill.draw bounds art art_key (art.Banner art_key) preview |> ignore
 
         // a wash from the bottom, where the text sits
@@ -241,7 +241,12 @@ type private SongArtworkPanel(art: EtternaArt, song: EtternaOnlineSong) =
 
         Render.rect frame !*(Palette.MAIN.O2)
 
-        let sprite = art.Get(key, EtternaText.t song.background, EtternaText.t song.backgroundTinyThumb)
+        let sprite =
+            art.Get(
+                key,
+                EtternaOnline.image_candidates song.background song.backgroundSrcSet,
+                EtternaText.t song.backgroundTinyThumb
+            )
 
         if art.IsCrisp key then
             match sprite with
@@ -453,7 +458,7 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
             BannerView(
                 art,
                 sprintf "ETTERNA_SONG_%i" song.id,
-                EtternaText.t song.banner,
+                EtternaOnline.image_candidates song.banner song.bannerSrcSet,
                 artwork,
                 EtternaText.t song.name,
                 sprintf "%s %s" %"etterna_pack_browser.card.by" (EtternaText.t song.artist),
@@ -654,7 +659,7 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
             BannerView(
                 art,
                 sprintf "ETTERNA_PACK_%i" pack.id,
-                EtternaText.t pack.banner_path,
+                EtternaOnline.image_candidates pack.banner_path pack.bannerSrcSet,
                 EtternaText.t pack.bannerTinyThumb,
                 EtternaText.t pack.name,
                 sprintf "%s %s   •   %s %i" Icons.MUSIC (%"etterna_pack_browser.songs") Icons.PLAY pack.play_count,
