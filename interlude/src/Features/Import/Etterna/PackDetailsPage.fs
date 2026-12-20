@@ -195,7 +195,7 @@ type private SongChartsPanel(song: EtternaOnlineSong) =
             if difficulties.Length <= fits then difficulties.Length
             else max 1 (fits - 1)
 
-        for difficulty in difficulties |> List.take shown do
+        for difficulty in difficulties |> Array.take shown do
             Text.draw_aligned(
                 Style.font,
                 TextWrap.truncate 16.0f (bounds.Width - 90.0f) (sprintf "%iK %s" difficulty.keys (EtternaText.t difficulty.name)),
