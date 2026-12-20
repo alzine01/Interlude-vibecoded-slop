@@ -42,15 +42,23 @@ type InfoPanel() =
             )
                 .Hotkey("preview")
                 .LeanLeft(false)
-                .Position(Position.SliceB(AngledButton.HEIGHT).GridX(1, 3, AngledButton.LEAN_AMOUNT))
+                .Position(Position.SliceB(AngledButton.HEIGHT).GridX(1, 4, AngledButton.LEAN_AMOUNT))
                 .Help(Help.Info("levelselect.preview", "preview")),
 
             ModSelect(change_rate)
-                .Position(Position.SliceB(AngledButton.HEIGHT).GridX(2, 3, AngledButton.LEAN_AMOUNT))
+                .Position(Position.SliceB(AngledButton.HEIGHT).GridX(2, 4, AngledButton.LEAN_AMOUNT))
                 .Help(Help.Info("levelselect.mods", "mods")),
 
+            AngledButton(
+                sprintf "%s %s" Icons.LIST %"levelselect.skillsets",
+                (fun () -> SelectedChart.when_loaded false (fun _ -> SkillsetsPage().Show())),
+                Palette.MAIN_100
+            )
+                .Position(Position.SliceB(AngledButton.HEIGHT).GridX(3, 4, AngledButton.LEAN_AMOUNT))
+                .Help(Help.Info("levelselect.skillsets")),
+
             RulesetSwitcher(options.SelectedRuleset)
-                .Position(Position.SliceB(AngledButton.HEIGHT).GridX(3, 3, AngledButton.LEAN_AMOUNT))
+                .Position(Position.SliceB(AngledButton.HEIGHT).GridX(4, 4, AngledButton.LEAN_AMOUNT))
                 .Help(Help.Info("levelselect.rulesets", "ruleset_switch"))
         )
 
