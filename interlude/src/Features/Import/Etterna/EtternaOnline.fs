@@ -43,6 +43,8 @@ type EtternaOnlinePack =
         [<Json.Optional>]
         tags: EtternaOnlineTag array
         [<Json.Optional>]
+        banner_path: string
+        [<Json.Optional>]
         bannerTinyThumb: string
         [<Json.Optional>]
         download: string
@@ -87,7 +89,13 @@ type EtternaOnlineSong =
         [<Json.Optional>]
         max_bpm: float
         [<Json.Optional>]
+        background: string
+        [<Json.Optional>]
+        banner: string
+        [<Json.Optional>]
         backgroundTinyThumb: string
+        [<Json.Optional>]
+        banner_path: string
         [<Json.Optional>]
         bannerTinyThumb: string
         [<Json.Optional>]
@@ -238,3 +246,64 @@ module EtternaOnline =
                 None
 
         if String.IsNullOrEmpty thumb then None else decode ()
+
+/// The engine's image library can't decode .webp, which is all EtternaOnline serves, so these go
+/// through Skia - it bundles a webp decoder and hands back plain pixels for the engine to upload
+module EtternaImages =
+
+    let private client =
+        let c = new System.Net.Http.HttpClient()
+        c.DefaultRequestHeaders.Add("User-Agent", "Interlude")
+        c
+
+    let private download (url: string) : Async<byte[] option> =
+        async {
+            try
+                let! bytes = client.GetByteArrayAsync url |> Async.AwaitTask
+                return Some bytes
+            with err ->
+                Percyqaz.Common.Logging.Debug "Couldn't fetch %s: %O" url err
+                return None
+        }
+
+    let webp_to_bitmap (bytes: byte[]) : Bitmap option =
+        try
+            let source = SkiaSharp.SKBitmap.Decode bytes
+
+            if isNull source then
+                None
+            else
+                let width = source.Width
+                let height = source.Height
+                let rgba = if width > 0 && height > 0 then source.Copy(SkiaSharp.SKColorType.Rgba8888) else null
+                source.Dispose()
+
+                if isNull rgba then
+                    None
+                else
+                    let pixels = rgba.Bytes.ToArray()
+                    rgba.Dispose()
+
+                    if pixels.Length < width * height * 4 then
+                        None
+                    else
+                        Some(SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(pixels, width, height))
+        with err ->
+            Percyqaz.Common.Logging.Debug "Couldn't decode a webp image: %O" err
+            None
+
+    /// Decodes the full size artwork, falling back to the inline preview if that's all there is
+    let load (url: string) (tiny_thumb: string) : Async<Bitmap option> =
+        async {
+            if url <> "" && not (isNull url) then
+                let! bytes = download url
+
+                match bytes with
+                | Some bytes ->
+                    match webp_to_bitmap bytes with
+                    | Some bitmap -> return Some bitmap
+                    | None -> return EtternaOnline.bitmap_from_tiny_thumb tiny_thumb
+                | None -> return EtternaOnline.bitmap_from_tiny_thumb tiny_thumb
+            else
+                return EtternaOnline.bitmap_from_tiny_thumb tiny_thumb
+        }

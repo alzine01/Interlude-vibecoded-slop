@@ -11,7 +11,16 @@ open Interlude.Features.Import.Osu
 
 /// The big blurred banner at the top of a pack/song page
 type private BannerView
-    (art: EtternaArt, art_key: string, tiny_thumb: string, title: string, subtitle: string, stats: string, tag_line: string) =
+    (
+        art: EtternaArt,
+        art_key: string,
+        webp_url: string,
+        tiny_thumb: string,
+        title: string,
+        subtitle: string,
+        stats: string,
+        tag_line: string
+    ) =
     inherit StaticWidget(NodeType.None)
 
     override this.Draw() : unit =
@@ -20,7 +29,7 @@ type private BannerView
 
         Render.rect bounds !*(Palette.DARK.O2)
 
-        match art.Get(art_key, tiny_thumb) with
+        match art.Get(art_key, webp_url, tiny_thumb) with
         | Some sprite -> Render.sprite bounds Color.White sprite
         | None -> ()
 
@@ -253,6 +262,7 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
             BannerView(
                 art,
                 sprintf "ETTERNA_SONG_%i" song.id,
+                EtternaText.t song.banner,
                 artwork,
                 EtternaText.t song.name,
                 sprintf "%s %s" %"etterna_pack_browser.card.by" (EtternaText.t song.artist),
@@ -340,6 +350,7 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
             BannerView(
                 art,
                 sprintf "ETTERNA_PACK_%i" pack.id,
+                EtternaText.t pack.banner_path,
                 EtternaText.t pack.bannerTinyThumb,
                 EtternaText.t pack.name,
                 sprintf "%s %s   •   %s %i" Icons.MUSIC (%"etterna_pack_browser.songs") Icons.PLAY pack.play_count,

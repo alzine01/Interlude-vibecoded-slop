@@ -120,13 +120,15 @@ type EtternaArt() =
     let requested = HashSet<string>()
     let mutable disposed = false
 
-    member this.Get(key: string, tiny_thumb: string) : Sprite option =
+    member this.Get(key: string, webp_url: string, tiny_thumb: string) : Sprite option =
         match sprites.TryGetValue key with
         | true, sprite -> Some sprite
         | _ ->
             if not disposed && requested.Add key then
                 async {
-                    match EtternaOnline.bitmap_from_tiny_thumb tiny_thumb with
+                    let! bitmap = EtternaImages.load webp_url tiny_thumb
+
+                    match bitmap with
                     | Some bitmap ->
                         GameThread.defer(fun () ->
                             if disposed then
@@ -303,7 +305,13 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
 
         // the banner is a tiny jpeg blown up, so it reads as a soft backdrop - kept bright on the
         // right where there's no text, and washed dark under the text on the left
-        match art.Get(sprintf "ETTERNA_PACK_%i" pack.id, EtternaText.t pack.bannerTinyThumb) with
+        match
+            art.Get(
+                sprintf "ETTERNA_PACK_%i" pack.id,
+                EtternaText.t pack.banner_path,
+                EtternaText.t pack.bannerTinyThumb
+            )
+        with
         | Some sprite -> Render.sprite bounds Color.White sprite
         | None -> ()
 
@@ -446,7 +454,7 @@ type EtternaSongCard(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: Ette
 
         Render.rect bounds (!*(if this.Focused then Palette.MAIN.O3 else Palette.MAIN.O2))
 
-        match art.Get(art_key, EtternaText.t song.backgroundTinyThumb) with
+        match art.Get(art_key, EtternaText.t song.background, EtternaText.t song.backgroundTinyThumb) with
         | Some sprite -> Render.sprite art_bounds Color.White sprite
         | None -> Render.rect art_bounds Colors.shadow_2.O3
 
