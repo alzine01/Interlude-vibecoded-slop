@@ -230,14 +230,8 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
     let mutable difficulties_max_scroll = 0
     let mutable difficulties_region = Rect.FromSize(0.0f, 0.0f, 0.0f, 0.0f)
 
-    let status_text, status_color =
-        match data.status with
-        | "ranked" -> %"beatmap_browser.status.ranked", Colors.cyan_accent
-        | "qualified" -> %"beatmap_browser.status.qualified", Colors.green_accent
-        | "loved" -> %"beatmap_browser.status.loved", Colors.pink_accent
-        | "pending" -> %"beatmap_browser.status.pending", Colors.grey_1
-        | "wip" -> %"beatmap_browser.status.wip", Colors.grey_1
-        | _ -> %"beatmap_browser.status.graveyard", Colors.grey_1
+    // the same badge the search results use, so a map looks the same wherever you meet it
+    let status_text, status_fill, status_color = BeatmapStatusBadge.of_status data.status
 
     let keymodes_string =
         let modes =
@@ -562,7 +556,8 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         Render.rect (hero.SliceB(3.0f)) status_color.O3
 
         let badge = Rect.FromSize(hero.Right - 250.0f, hero.Top + 26.0f, 200.0f, 42.0f)
-        Render.rect badge status_color.O2
+        Render.rect badge status_fill.O1
+        CardChrome.outline badge 1.0f status_color.O3
         Text.fill(Style.font, status_text, badge.Shrink(10.0f, 8.0f), status_color, Alignment.CENTER)
 
         // ------------------------------------------------ body

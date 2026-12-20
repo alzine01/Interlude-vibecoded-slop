@@ -28,6 +28,197 @@ type BeatmapStatusToggle =
         button.TextColor <- fun () -> (if active () then color else Colors.grey_2), Colors.shadow_1
         button
 
+/// Everything the search can be narrowed down to that the mirrors can't do for us.
+/// These live here rather than on a page so the filter page and the search page always agree, and they
+/// are kept for as long as the game runs, like the osu! website remembers a filter you set.
+module BeatmapFilters =
+
+    let private ANY = "any"
+
+    /// Set by whichever search page is on screen, so a filter change can redraw the results
+    let mutable private on_change: unit -> unit = ignore
+
+    let attach (callback: unit -> unit) = on_change <- callback
+    let detach () = on_change <- ignore
+
+    let private setting (initial: string) : Setting<string> =
+        Setting.simple initial |> Setting.trigger(fun _ -> on_change ())
+
+    let keys = setting ANY
+    let stars = setting ANY
+    let bpm = setting ANY
+    let length = setting ANY
+    let genre = setting ANY
+    let language = setting ANY
+    let artist = setting ""
+
+    let keys_options: (string * string) array =
+        [|
+            ANY, %"beatmap_browser.filter.any"
+            "4", "4K"
+            "5", "5K"
+            "6", "6K"
+            "7", "7K"
+            "8", "8K+"
+        |]
+
+    let stars_options: (string * string) array =
+        [|
+            ANY, %"beatmap_browser.filter.any"
+            "0-3", "0 - 2.9"
+            "3-4", "3 - 3.9"
+            "4-5", "4 - 4.9"
+            "5-6", "5 - 5.9"
+            "6-7", "6 - 6.9"
+            "7", "7+"
+        |]
+
+    let bpm_options: (string * string) array =
+        [|
+            ANY, %"beatmap_browser.filter.any"
+            "0-120", "< 120"
+            "120-160", "120 - 160"
+            "160-200", "160 - 200"
+            "200", "200+"
+        |]
+
+    let length_options: (string * string) array =
+        [|
+            ANY, %"beatmap_browser.filter.any"
+            "0-60", "< 1 min"
+            "60-120", "1 - 2 min"
+            "120-240", "2 - 4 min"
+            "240-360", "4 - 6 min"
+            "360", "6 min +"
+        |]
+
+    let genre_options: (string * string) array =
+        [|
+            ANY, %"beatmap_browser.filter.any"
+            "Video Game", "Video Game"
+            "Anime", "Anime"
+            "Pop", "Pop"
+            "Novelty", "Novelty"
+            "Hip Hop", "Hip Hop"
+            "Electronic", "Electronic"
+            "Metal", "Metal"
+            "Classical", "Classical"
+            "Folk", "Folk"
+            "Jazz", "Jazz"
+            "Other", "Other"
+            "Unspecified", "Unspecified"
+        |]
+
+    let language_options: (string * string) array =
+        [|
+            ANY, %"beatmap_browser.filter.any"
+            "English", "English"
+            "Japanese", "Japanese"
+            "Chinese", "Chinese"
+            "Instrumental", "Instrumental"
+            "Korean", "Korean"
+            "French", "French"
+            "German", "German"
+            "Swedish", "Swedish"
+            "Spanish", "Spanish"
+            "Italian", "Italian"
+            "Russian", "Russian"
+            "Polish", "Polish"
+            "Other", "Other"
+            "Unspecified", "Unspecified"
+        |]
+
+    /// Only the mania difficulties this browser shows at all
+    let mania (set: MinoBeatmapSet) : MinoBeatmap array =
+        set.beatmaps |> Array.filter(fun bm -> bm.mode = "mania" && bm.cs >= 3.0 && bm.cs <= 10.0)
+
+    let rating (set: MinoBeatmapSet) : float =
+        MinoField.number set.rating |> Option.defaultValue 0.0
+
+    let private hardest (beatmaps: MinoBeatmap array) : float =
+        beatmaps |> Array.fold(fun best bm -> max best bm.difficulty_rating) 0.0
+
+    let private longest (beatmaps: MinoBeatmap array) : float =
+        beatmaps |> Array.fold(fun best bm -> max best (MinoField.length bm |> Option.defaultValue 0.0)) 0.0
+
+    /// The set's own bpm, or the average of its difficulties if the mirror only puts it there
+    let private tempo (set: MinoBeatmapSet) (beatmaps: MinoBeatmap array) : float =
+        match set.bpm with
+        | Some bpm when bpm > 0.0 -> bpm
+        | _ ->
+            let bpms = beatmaps |> Array.choose(fun bm -> bm.bpm) |> Array.filter(fun bpm -> bpm > 0.0)
+
+            if bpms.Length = 0 then 0.0
+            else Array.average bpms
+
+    /// Reads a range like "120-160" or "200+" - the first number is the lower bound, the second the
+    /// exclusive upper one, and a single number means "this or more"
+    let private in_range (value: float) (range: string) : bool =
+        if range = ANY then
+            true
+        else
+            match range.Split '-' with
+            | [| only |] -> value >= float only
+            | [| low; high |] -> value >= float low && value < float high
+            | _ -> true
+
+    let private contains (wanted: string) (actual: string option) : bool =
+        if wanted = ANY then
+            true
+        else
+            match actual with
+            | Some name -> String.Equals(name, wanted, StringComparison.OrdinalIgnoreCase)
+            | None -> false
+
+    let matches (set: MinoBeatmapSet) : bool =
+        let beatmaps = mania set
+
+        if beatmaps.Length = 0 then
+            false
+        else
+            let keys_match =
+                match keys.Value with
+                | "8" -> beatmaps |> Array.exists(fun bm -> bm.cs >= 8.0)
+                | id ->
+                    match Int32.TryParse id with
+                    | true, wanted -> beatmaps |> Array.exists(fun bm -> int bm.cs = wanted)
+                    | _ -> true
+
+            let artist_match =
+                artist.Value.Trim() = ""
+                || set.artist.IndexOf(artist.Value.Trim(), StringComparison.OrdinalIgnoreCase) >= 0
+
+            keys_match
+            && artist_match
+            && in_range (hardest beatmaps) stars.Value
+            && in_range (tempo set beatmaps) bpm.Value
+            && in_range (longest beatmaps) length.Value
+            && contains genre.Value (MinoField.named set.genre)
+            && contains language.Value (MinoField.named set.language)
+
+    /// How many filters are set, for the badge on the Filters button
+    let active_count () : int =
+        [
+            keys.Value
+            stars.Value
+            bpm.Value
+            length.Value
+            genre.Value
+            language.Value
+        ]
+        |> List.filter(fun value -> value <> ANY)
+        |> List.length
+        |> fun count -> if artist.Value.Trim() <> "" then count + 1 else count
+
+    let reset () : unit =
+        artist.Set ""
+        keys.Set ANY
+        stars.Set ANY
+        bpm.Set ANY
+        length.Set ANY
+        genre.Set ANY
+        language.Set ANY
+
 [<RequireQualifiedAccess>]
 type private BeatmapSearchKind =
     /// catboy, which only matches whole words - searching "hurricani" finds nothing
@@ -44,6 +235,67 @@ type private BeatmapSearch =
         /// Fetches the next page, from the same mirror
         NextPage: unit -> unit
     }
+
+/// A page of settings, scrolled, like the options menu so it behaves the same way
+type private TallContent(height: float32, node_type: NodeType) =
+    inherit Container(node_type)
+
+    interface IHeight with
+        member this.Height = height
+
+    static member Create(end_row: int, child: Widget) : TallContent =
+        let h = float32 end_row * 0.5f * PAGE_ITEM_HEIGHT
+        TallContent(h, NodeType.Container(K(Some child))).With(child)
+
+/// The filters the mirrors can't apply for us, so they're applied to whatever has been loaded
+type BeatmapFilterPage() =
+    inherit Page()
+
+    override this.Content() : Widget =
+        let settings =
+            NavigationContainer
+                .Column()
+                .WrapNavigation(false)
+                .With(
+                    PageTextEntry(%"beatmap_browser.filter.artist", BeatmapFilters.artist).Pos(0),
+                    PageSetting(
+                        %"beatmap_browser.filter.keys",
+                        SelectDropdown(BeatmapFilters.keys_options, BeatmapFilters.keys)
+                    )
+                        .Pos(3),
+                    PageSetting(
+                        %"beatmap_browser.filter.stars",
+                        SelectDropdown(BeatmapFilters.stars_options, BeatmapFilters.stars)
+                    )
+                        .Pos(6),
+                    PageSetting(%"beatmap_browser.filter.bpm", SelectDropdown(BeatmapFilters.bpm_options, BeatmapFilters.bpm))
+                        .Pos(9),
+                    PageSetting(
+                        %"beatmap_browser.filter.length",
+                        SelectDropdown(BeatmapFilters.length_options, BeatmapFilters.length)
+                    )
+                        .Pos(12),
+                    PageSetting(
+                        %"beatmap_browser.filter.genre",
+                        SelectDropdown(BeatmapFilters.genre_options, BeatmapFilters.genre)
+                    )
+                        .Pos(15),
+                    PageSetting(
+                        %"beatmap_browser.filter.language",
+                        SelectDropdown(BeatmapFilters.language_options, BeatmapFilters.language)
+                    )
+                        .Pos(18),
+                    PageButton(%"beatmap_browser.filter.reset", fun () -> BeatmapFilters.reset ()).Pos(21)
+                )
+
+        let scroll =
+            TallContent.Create(24, settings)
+            |> ScrollContainer
+            |> _.Position(Position.Shrink(PAGE_MARGIN_X, PAGE_MARGIN_Y).SliceL(PAGE_ITEM_WIDTH))
+
+        Container(NodeType.None).With(scroll) :> Widget
+
+    override this.Title = %"beatmap_browser.filters"
 
 type BeatmapBrowserPage() =
     inherit Page()
@@ -62,9 +314,13 @@ type BeatmapBrowserPage() =
     let mutable result_count = 0
 
     let search_text = Setting.simple ""
-    let query_order = Setting.simple "submitted_date"
+    let query_order = Setting.simple "date"
     let descending_order = Setting.simple true
     let statuses = Setting.simple(Set.singleton 1)
+
+    /// Every set the mirrors have handed us, filtered and ordered as the user asks for on screen
+    let loaded = ResizeArray<MinoBeatmapSet>()
+
     let mutable when_at_bottom: (unit -> unit) option = None
     let mutable loading = false
 
@@ -72,13 +328,24 @@ type BeatmapBrowserPage() =
         (if statuses.Value.Contains(0) then "status=-2&status=-1&" else "")
         + (statuses.Value |> Seq.map(sprintf "status=%i") |> String.concat "&")
 
+    /// The mirrors' own names for the orderings they can do. Community rating is not one of them, so it
+    /// is sorted here instead - over the results that have been loaded so far.
+    let server_order (order: string) : string =
+        match order with
+        | "plays" -> "play_count"
+        | "favourites" -> "favourite_count"
+        | "difficulty" -> "beatmaps.difficulty_rating"
+        | "title" -> "title"
+        | "artist" -> "artist"
+        | _ -> "submitted_date"
+
     let search_url (kind: BeatmapSearchKind) (query: string) (page: int) : string =
         match kind with
         | BeatmapSearchKind.Exact ->
             sprintf
                 "https://catboy.best/api/v2/search?query=%s&mode=3&sort=%s:%s&limit=50&offset=%i&%s"
                 (Uri.EscapeDataString(query))
-                query_order.Value
+                (server_order query_order.Value)
                 (if descending_order.Value then "desc" else "asc")
                 (page * 50)
                 (status_string())
@@ -91,8 +358,32 @@ type BeatmapBrowserPage() =
                 (page * 50)
                 (status_string())
 
+    /// Redraws the grid from the sets that have been loaded, applying the filters and the ordering
+    let rebuild () : unit =
+        items.Clear()
+
+        let visible =
+            loaded
+            |> Seq.filter BeatmapFilters.matches
+            |> fun sets ->
+                if query_order.Value = "rating" then
+                    let by_rating = sets |> Seq.sortBy BeatmapFilters.rating
+                    if descending_order.Value then Seq.rev by_rating else by_rating
+                else
+                    sets
+            |> Array.ofSeq
+
+        result_count <- visible.Length
+
+        for mapset in visible do
+            items.Add(BeatmapImportCard(mapset, (fun () -> BeatmapDetailsPage(mapset).Show()), thumbnails.GetCard))
+
     /// A query the exact mirror couldn't complete, waiting to be asked of the fuzzy one
     let mutable unanswered_query: string option = None
+
+    /// A page to ask for next, when the one that arrived had nothing matching - done in Update so the
+    /// download queue's handler never re-enters the search itself
+    let mutable continue_from: BeatmapSearch option = None
 
     let json_downloader =
         { new Async.CancelQueue<BeatmapSearch, MinoBeatmapSearch option * BeatmapSearch>() with
@@ -115,20 +406,24 @@ type BeatmapBrowserPage() =
             override this.Handle((data: MinoBeatmapSearch option, request: BeatmapSearch)) =
                 match data with
                 | Some search_results when search_results.Length > 0 ->
-                    for mapset in search_results do
-                        if mapset.beatmaps |> Seq.exists(fun beatmap -> beatmap.cs >= 3 && beatmap.cs <= 10) then
-                            items.Add(
-                                BeatmapImportCard(
-                                    mapset,
-                                    (fun () -> BeatmapDetailsPage(mapset).Show()),
-                                    thumbnails.GetCard
-                                )
-                            )
+                    let mutable new_matches = 0
 
-                            result_count <- result_count + 1
+                    for mapset in search_results do
+                        if BeatmapFilters.mania mapset |> Array.isEmpty |> not then
+                            if BeatmapFilters.matches mapset then
+                                new_matches <- new_matches + 1
+
+                            loaded.Add mapset
+
+                    rebuild ()
 
                     if search_results.Length >= 50 then
-                        when_at_bottom <- Some request.NextPage
+                        // with a filter on, a page can easily contain nothing that matches - rather than
+                        // end the list early, keep asking for pages until something turns up
+                        if new_matches = 0 && BeatmapFilters.active_count () > 0 && request.Page < 20 then
+                            continue_from <- Some request
+                        else
+                            when_at_bottom <- Some request.NextPage
 
                     loading <- false
                 | _ ->
@@ -154,9 +449,9 @@ type BeatmapBrowserPage() =
 
     let begin_search (query: string) : unit =
         unanswered_query <- None
+        loaded.Clear()
+        rebuild ()
         search BeatmapSearchKind.Exact query 0
-        items.Clear()
-        result_count <- 0
 
     let statuses = statuses |> Setting.trigger(fun _ -> begin_search search_text.Value)
 
@@ -175,6 +470,21 @@ type BeatmapBrowserPage() =
                 EmptyState(Icons.SEARCH, %"beatmap_browser.no_results")
                     .Conditional(fun () -> not loading && result_count = 0)
             )
+
+    let filters_button =
+        AngledButton(
+            (fun () ->
+                let count = BeatmapFilters.active_count ()
+
+                if count = 0 then
+                    sprintf "%s %s" Icons.SETTINGS %"beatmap_browser.filters"
+                else
+                    sprintf "%s %s (%i)" Icons.SETTINGS %"beatmap_browser.filters" count
+            ),
+            (fun () -> BeatmapFilterPage().Show()),
+            // the button lights up when the results are being narrowed down
+            (fun () -> !*(if BeatmapFilters.active_count () > 0 then Palette.MAIN.O2 else Palette.DARK.O1))
+        )
 
     let sort_filter_buttons =
         NavigationContainer
@@ -197,10 +507,11 @@ type BeatmapBrowserPage() =
                 SortingDropdown
                     .Create(
                         [
-                            "play_count", %"beatmap_browser.sort.play_count"
-                            "submitted_date", %"beatmap_browser.sort.date"
-                            "beatmaps.difficulty_rating", %"beatmap_browser.sort.difficulty"
-                            "favourite_count", %"beatmap_browser.sort.favourites"
+                            "plays", %"beatmap_browser.sort.play_count"
+                            "date", %"beatmap_browser.sort.date"
+                            "difficulty", %"beatmap_browser.sort.difficulty"
+                            "rating", %"beatmap_browser.sort.rating"
+                            "favourites", %"beatmap_browser.sort.favourites"
                             "title", %"beatmap_browser.sort.title"
                             "artist", %"beatmap_browser.sort.artist"
                         ],
@@ -220,16 +531,25 @@ type BeatmapBrowserPage() =
                     .Position(Position.SlicePercentR(0.28f).ShrinkL(AngledButton.LEAN_AMOUNT))
             )
 
+    let search_row =
+        NavigationContainer
+            .Row()
+            .WrapNavigation(false)
+            .With(
+                SearchBox(search_text, fun (query: string) -> GameThread.defer(fun () -> begin_search query))
+                    .Position(Position.ShrinkPercentR(0.22f))
+                    .With(LoadingIndicator.Border(fun () -> loading)),
+
+                filters_button.Position(Position.SlicePercentR(0.22f).ShrinkL(AngledButton.LEAN_AMOUNT))
+            )
+
     let header =
         NavigationContainer
             .Column()
             .WrapNavigation(false)
             .Position(Position.SliceT(MARGIN_TOP, AngledButton.HEIGHT + SearchBox.HEIGHT + Style.PADDING).SliceX(WIDTH))
             .With(
-                SearchBox(search_text, fun (query: string) -> GameThread.defer(fun () -> begin_search query))
-                    .Position(Position.SliceT(SearchBox.HEIGHT))
-                    .With(LoadingIndicator.Border(fun () -> loading)),
-
+                search_row.Position(Position.SliceT(SearchBox.HEIGHT)),
                 sort_filter_buttons.Position(Position.SliceB(AngledButton.HEIGHT))
             )
 
@@ -237,7 +557,12 @@ type BeatmapBrowserPage() =
     override this.Content() : Widget = header
 
     override this.Init(parent: Widget) : unit =
-        this.OnClose(fun () -> thumbnails.Dispose())
+        this.OnClose(fun () ->
+            thumbnails.Dispose()
+            BeatmapFilters.detach ()
+        )
+
+        BeatmapFilters.attach(fun () -> GameThread.defer rebuild)
         base.Init(parent)
 
     override this.Footer() : Widget =
@@ -256,6 +581,12 @@ type BeatmapBrowserPage() =
         | Some query ->
             unanswered_query <- None
             search BeatmapSearchKind.Fuzzy query 0
+        | None -> ()
+
+        match continue_from with
+        | Some request ->
+            continue_from <- None
+            search request.Kind request.Query (request.Page + 1)
         | None -> ()
 
         base.Update(elapsed_ms, moved)

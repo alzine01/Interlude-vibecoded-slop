@@ -227,19 +227,35 @@ module DifficultyColour =
         let index = int (Math.Floor stars) |> max 0 |> min (colours.Length - 1)
         Color.FromArgb(int colours.[index])
 
+/// Ranked/qualified/loved/graveyard, drawn the same way on search cards and beatmap pages
+module BeatmapStatusBadge =
+
+    /// Icon + text, then the two colours the badge is drawn with
+    let of_status (status: string) : string * Color * Color =
+        match status with
+        | "ranked"
+        | "approved" -> sprintf "%s %s" Icons.CHECK %"beatmap_browser.status.ranked", Colors.cyan, Colors.cyan_accent
+        | "qualified" ->
+            sprintf "%s %s" Icons.CLOCK %"beatmap_browser.status.qualified", Colors.green, Colors.green_accent
+        | "loved" -> sprintf "%s %s" Icons.HEART_ON %"beatmap_browser.status.loved", Colors.pink, Colors.pink_accent
+        | "pending" -> sprintf "%s %s" Icons.EYE %"beatmap_browser.status.pending", Colors.grey_2, Colors.grey_1
+        | "wip" -> sprintf "%s %s" Icons.EDIT_2 %"beatmap_browser.status.wip", Colors.grey_2, Colors.grey_1
+        | _ -> sprintf "%s %s" Icons.X %"beatmap_browser.status.graveyard", Colors.grey_2, Colors.grey_1
+
 /// Cover art thumbnails for the search results, fetched lazily and released with the page
 type BeatmapThumbnails() =
 
     let sprites = System.Collections.Generic.Dictionary<int, Sprite>()
     let cards = System.Collections.Generic.Dictionary<int, Sprite>()
-    let requested = System.Collections.Generic.HashSet<int>()
+    let requested_thumbnails = System.Collections.Generic.HashSet<int>()
+    let requested_cards = System.Collections.Generic.HashSet<int>()
     let mutable disposed = false
 
     member this.Get(beatmapset_id: int) : Sprite option =
         match sprites.TryGetValue beatmapset_id with
         | true, sprite -> Some sprite
         | _ ->
-            if not disposed && requested.Add beatmapset_id then
+            if not disposed && requested_thumbnails.Add beatmapset_id then
                 async {
                     let! bitmap = OsuImages.get_thumbnail beatmapset_id
 
@@ -265,7 +281,7 @@ type BeatmapThumbnails() =
         match cards.TryGetValue beatmapset_id with
         | true, sprite -> Some sprite
         | _ ->
-            if not disposed && requested.Add beatmapset_id then
+            if not disposed && requested_cards.Add beatmapset_id then
                 async {
                     let! bitmap = OsuImages.get_card beatmapset_id
 
@@ -309,15 +325,7 @@ type private BeatmapImportCard
             )
         )
 
-    let fill, border, status_text =
-        match data.status with
-        | "ranked"
-        | "approved" -> Colors.cyan, Colors.cyan_accent, %"beatmap_browser.status.ranked"
-        | "qualified" -> Colors.green, Colors.green_accent, %"beatmap_browser.status.qualified"
-        | "loved" -> Colors.pink, Colors.pink_accent, %"beatmap_browser.status.loved"
-        | "pending" -> Colors.grey_2, Colors.grey_1, %"beatmap_browser.status.pending"
-        | "wip" -> Colors.grey_2, Colors.grey_1, %"beatmap_browser.status.wip"
-        | _ -> Colors.grey_2, Colors.grey_1, %"beatmap_browser.status.graveyard"
+    let status_text, fill, border = BeatmapStatusBadge.of_status data.status
 
     let beatmaps =
         data.beatmaps
