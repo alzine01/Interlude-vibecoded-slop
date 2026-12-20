@@ -27,11 +27,8 @@ type private BannerView
         let bounds = this.Bounds
         let inner = bounds.Shrink(28.0f, 20.0f)
 
-        Render.rect bounds !*(Palette.DARK.O2)
-
-        match art.Get(art_key, webp_url, tiny_thumb) with
-        | Some sprite -> Render.sprite bounds Color.White sprite
-        | None -> ()
+        let sprite = art.Get(art_key, webp_url, tiny_thumb)
+        ArtFill.draw bounds art art_key sprite |> ignore
 
         // a wash from the bottom, where the text sits
         let bands = 8
@@ -127,7 +124,7 @@ type private PackStatsPanel(pack: EtternaOnlinePack) =
                 y <- y + 22.0f
 
 /// The charts inside one song, since a pack can contain several difficulties of the same file
-type private SongChartsPanel(pack: EtternaOnlinePack, song: EtternaOnlineSong) =
+type private SongChartsPanel(song: EtternaOnlineSong) =
     inherit StaticWidget(NodeType.None)
 
     let difficulties = EtternaSong.difficulties song
@@ -149,14 +146,12 @@ type private SongChartsPanel(pack: EtternaOnlinePack, song: EtternaOnlineSong) =
             Alignment.LEFT
         )
 
-        let mutable y = inner.Top + 30.0f
+        let mutable y = inner.Top + 32.0f
 
-        for difficulty in difficulties |> Array.truncate 12 do
-            let label = sprintf "%iK %s" difficulty.keys (EtternaText.t difficulty.name)
-
+        for difficulty in difficulties do
             Text.draw_aligned(
                 Style.font,
-                TextWrap.truncate 15.0f (inner.Width - 70.0f) label,
+                TextWrap.truncate 15.0f (inner.Width - 70.0f) (sprintf "%iK %s" difficulty.keys (EtternaText.t difficulty.name)),
                 15.0f,
                 inner.Left,
                 y,
@@ -176,56 +171,70 @@ type private SongChartsPanel(pack: EtternaOnlinePack, song: EtternaOnlineSong) =
 
             y <- y + 28.0f
 
-        if difficulties.Length > 12 then
-            Text.draw_aligned(
-                Style.font,
-                sprintf "+%i" (difficulties.Length - 12),
-                14.0f,
+/// The artwork and the quick facts of a song, filling the middle of its page
+type private SongArtInfoPanel(art: EtternaArt, pack: EtternaOnlinePack, song: EtternaOnlineSong) =
+    inherit StaticWidget(NodeType.None)
+
+    let key = sprintf "ETTERNA_SONG_%i" song.id
+
+    override this.Draw() : unit =
+        let bounds = this.Bounds
+        let inner = bounds.Shrink(6.0f, 6.0f)
+
+        let art_bounds =
+            Rect.FromSize(
                 inner.Left,
-                y,
-                Colors.grey_2,
-                Alignment.LEFT
+                inner.Top,
+                inner.Width,
+                max 80.0f (min (inner.Height - 150.0f) (inner.Width / 1.82f))
             )
 
-        y <- max y (inner.Bottom - 120.0f) + 10.0f
+        Render.rect art_bounds !*(Palette.MAIN.O2)
 
-        Text.draw_aligned(
-            Style.font,
-            %"etterna_pack_browser.pack_skills",
-            15.0f,
-            inner.Left,
-            y,
-            Colors.grey_2,
-            Alignment.LEFT
-        )
+        let sprite =
+            art.Get(key, EtternaText.t song.background, EtternaText.t song.backgroundTinyThumb)
 
-        y <- y + 26.0f
+        if art.IsCrisp key then
+            match sprite with
+            | Some sprite -> Render.sprite art_bounds Color.White sprite
+            | None -> ()
+        else
+            ArtFill.glow art_bounds sprite
 
-        // etternaonline only rates skills per pack, so the song page borrows its pack's numbers
-        for name, value in EtternaPack.skills pack |> List.skip 1 do
-            Text.draw_aligned(Style.font, name, 14.0f, inner.Left, y, Colors.grey_2, Alignment.LEFT)
+        CardOutline.draw art_bounds 2.0f !*(Palette.MAIN.O1)
 
+        if not (art.IsCrisp key) then
             Text.draw_aligned(
                 Style.font,
-                sprintf "%.2f" value,
-                14.0f,
-                inner.Right,
-                y,
-                EtternaColours.of_msd value,
-                Alignment.RIGHT
+                %"etterna_pack_browser.no_art",
+                15.0f,
+                art_bounds.CenterX,
+                art_bounds.CenterY + 10.0f,
+                Colors.grey_2,
+                Alignment.CENTER
             )
 
-            y <- y + 24.0f
+        let mutable y = art_bounds.Bottom + 18.0f
 
-        Text.draw_aligned(
-            Style.font,
-            TextWrap.truncate 13.0f inner.Width (%"etterna_pack_browser.pack_skills_note"),
-            13.0f,
-            inner.Left,
-            inner.Bottom - 22.0f,
-            Colors.grey_2,
-            Alignment.LEFT
-        )
+        let row (label: string) (value: string) (colour: Color) =
+            Text.draw_aligned(Style.font, label, 15.0f, inner.Left, y, Colors.grey_2, Alignment.LEFT)
+            Text.draw_aligned(Style.font, value, 15.0f, inner.Right, y, colour, Alignment.RIGHT)
+            y <- y + 28.0f
+
+        row (%"etterna_pack_browser.card.steps_by") (EtternaText.t song.author) Colors.grey_1
+
+        let length = EtternaSong.length_string song
+
+        if length <> "" then
+            row (%"etterna_pack_browser.length") length Colors.grey_1
+
+        let bpm = EtternaSong.bpm_string song
+
+        if bpm <> "" then
+            row (%"etterna_pack_browser.bpm") bpm Colors.grey_1
+
+        row (%"etterna_pack_browser.play_count") (song.play_count.ToString "N0") Colors.grey_1
+        row (%"etterna_pack_browser.appears_in") (EtternaText.t pack.name) Colors.cyan_accent
 
 /// A single song's page: its banner, its charts and the pack it comes from
 type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: EtternaArt) =
@@ -270,6 +279,28 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
                 sprintf "%s %s" %"etterna_pack_browser.appears_in" (EtternaText.t pack.name)
             )
 
+        let open_online =
+            InlaidButton(%"etterna_pack_browser.open_online", (fun () -> open_url (EtternaOnline.page_url pack.id)))
+                .Position(Position.SliceB(64.0f).ShrinkL(360.0f).ShrinkR(340.0f).SliceB(44.0f).SliceR(0.0f, 300.0f))
+
+        let download =
+            InlaidButton(
+                (fun () ->
+                    match EtternaPackDownload.status pack.id with
+                    | EtternaDownloadStatus.Downloading ->
+                        sprintf "%s %i%%" %"etterna_pack_browser.download_pack" (int (EtternaPackDownload.progress pack.id * 100.0f))
+                    | EtternaDownloadStatus.Installed -> sprintf "%s %s" Icons.CHECK %"etterna_pack_browser.installed"
+                    | EtternaDownloadStatus.DownloadFailed -> sprintf "%s %s" Icons.X %"etterna_pack_browser.error"
+                    | EtternaDownloadStatus.NotDownloaded -> %"etterna_pack_browser.download_pack"
+                ),
+                (fun () ->
+                    match EtternaPackDownload.status pack.id with
+                    | EtternaDownloadStatus.NotDownloaded -> EtternaPackDownload.start pack |> ignore
+                    | _ -> ()
+                )
+            )
+                .Position(Position.SliceB(64.0f).ShrinkL(360.0f).ShrinkR(340.0f).SliceB(44.0f).SliceL(0.0f, 260.0f))
+
         EtternaPageBackdrop(
             NavigationContainer
                 .Column()
@@ -277,8 +308,12 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
                     PackDownloadButton(pack)
                         .Position(Position.SliceT(180.0f).SliceR(180.0f).Shrink(24.0f, 24.0f)),
                     banner.Position(Position.SliceT(180.0f)),
-                    SongChartsPanel(pack, song)
+                    SongChartsPanel(song)
                         .Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceL(340.0f)),
+                    SongArtInfoPanel(art, pack, song)
+                        .Position(Position.ShrinkT(200.0f).ShrinkL(360.0f).ShrinkR(340.0f).ShrinkB(150.0f)),
+                    open_online,
+                    download,
                     PackStatsPanel(pack).Position(Position.ShrinkT(200.0f).ShrinkB(20.0f).SliceR(320.0f))
                 )
         )

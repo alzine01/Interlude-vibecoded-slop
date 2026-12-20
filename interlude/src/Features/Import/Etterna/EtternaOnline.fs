@@ -262,7 +262,7 @@ module EtternaImages =
                 let! bytes = client.GetByteArrayAsync url |> Async.AwaitTask
                 return Some bytes
             with err ->
-                Percyqaz.Common.Logging.Debug "Couldn't fetch %s: %O" url err
+                Percyqaz.Common.Logging.Error "Couldn't fetch artwork from %s: %O" url err
                 return None
         }
 
@@ -289,11 +289,31 @@ module EtternaImages =
                     else
                         Some(SixLabors.ImageSharp.Image.LoadPixelData<SixLabors.ImageSharp.PixelFormats.Rgba32>(pixels, width, height))
         with err ->
-            Percyqaz.Common.Logging.Debug "Couldn't decode a webp image: %O" err
+            Percyqaz.Common.Logging.Error "Couldn't decode a webp image: %O" err
             None
 
-    /// Decodes the full size artwork, falling back to the inline preview if that's all there is
-    let load (url: string) (tiny_thumb: string) : Async<Bitmap option> =
+    /// Some hosts also keep the unconverted file around - if so the engine can read that itself
+    let private decode_with_engine (bytes: byte[]) : Bitmap option =
+        try
+            Bitmap.from_stream true (new MemoryStream(bytes))
+        with err ->
+            Percyqaz.Common.Logging.Debug "Couldn't decode an image: %O" err
+            None
+
+    let private alternate_urls (url: string) : string list =
+        if url.EndsWith(".webp", System.StringComparison.OrdinalIgnoreCase) then
+            let stem = url.Substring(0, url.Length - 5)
+            [ stem + ".jpg"; stem + ".png" ]
+        else
+            []
+
+    /// Decodes the full size artwork, falling back to the inline preview if that's all there is.
+    /// The flag says whether the result is the real image or just the 32 pixel preview, because
+    /// the preview can't be blown up to fill a card without looking like mush
+    let load (url: string) (tiny_thumb: string) : Async<(Bitmap * bool) option> =
+        let preview () =
+            EtternaOnline.bitmap_from_tiny_thumb tiny_thumb |> Option.map(fun bitmap -> bitmap, false)
+
         async {
             if url <> "" && not (isNull url) then
                 let! bytes = download url
@@ -301,9 +321,22 @@ module EtternaImages =
                 match bytes with
                 | Some bytes ->
                     match webp_to_bitmap bytes with
-                    | Some bitmap -> return Some bitmap
-                    | None -> return EtternaOnline.bitmap_from_tiny_thumb tiny_thumb
-                | None -> return EtternaOnline.bitmap_from_tiny_thumb tiny_thumb
+                    | Some bitmap -> return Some(bitmap, true)
+                    | None ->
+                        let mutable crisp = None
+
+                        for alternate in alternate_urls url do
+                            if crisp.IsNone then
+                                let! alternate_bytes = download alternate
+
+                                match alternate_bytes with
+                                | Some alternate_bytes -> crisp <- decode_with_engine alternate_bytes
+                                | None -> ()
+
+                        match crisp with
+                        | Some bitmap -> return Some(bitmap, true)
+                        | None -> return preview ()
+                | None -> return preview ()
             else
-                return EtternaOnline.bitmap_from_tiny_thumb tiny_thumb
+                return preview ()
         }

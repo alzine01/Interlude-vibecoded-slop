@@ -11,6 +11,8 @@
     <PackageLicenseFile>LICENSE</PackageLicenseFile>
     <DebugType>embedded</DebugType>
 	<PublishTrimmed>True</PublishTrimmed>
+	<!-- Skia's native webp decoder has to be unpacked next to the single file exe at runtime -->
+	<IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
 	<TrimMode>partial</TrimMode>
 	<CETCompat>false</CETCompat>
   </PropertyGroup>

@@ -113,12 +113,16 @@ module EtternaPackDownload =
 
         task_tracking
 
-/// Pack and song art, decoded from EtternaOnline's preview thumbnails and released with the page
+/// Pack and song art, decoded from EtternaOnline's webp artwork and released with the page
 type EtternaArt() =
 
     let sprites = Dictionary<string, Sprite>()
+    let crisp = HashSet<string>()
     let requested = HashSet<string>()
     let mutable disposed = false
+
+    /// True once the real artwork has arrived - until then only the 32 pixel preview is available
+    member this.IsCrisp(key: string) : bool = crisp.Contains key
 
     member this.Get(key: string, webp_url: string, tiny_thumb: string) : Sprite option =
         match sprites.TryGetValue key with
@@ -126,14 +130,16 @@ type EtternaArt() =
         | _ ->
             if not disposed && requested.Add key then
                 async {
-                    let! bitmap = EtternaImages.load webp_url tiny_thumb
+                    let! loaded = EtternaImages.load webp_url tiny_thumb
 
-                    match bitmap with
-                    | Some bitmap ->
+                    match loaded with
+                    | Some(bitmap, is_crisp) ->
                         GameThread.defer(fun () ->
                             if disposed then
                                 bitmap.Dispose()
                             else
+                                if is_crisp then crisp.Add key |> ignore
+
                                 sprites.[key] <- Sprite.upload_one false LinearSampling (SpriteUpload.OfImage(key, bitmap))
                         )
                     | None -> ()
@@ -149,6 +155,38 @@ type EtternaArt() =
             Sprite.destroy sprite |> ignore
 
         sprites.Clear()
+        crisp.Clear()
+
+/// The previews EtternaOnline inlines are 32 pixels wide, so they're only ever used as a soft glow
+/// behind a solid panel - blowing them up to fill a card is what makes everything look like mush
+module ArtFill =
+
+    let glow (bounds: Rect) (sprite: Sprite option) : unit =
+        Render.rect bounds !*(Palette.MAIN.O2)
+
+        match sprite with
+        | Some sprite ->
+            let glow_bounds =
+                Rect.FromSize(bounds.Left + bounds.Width * 0.3f, bounds.Top, bounds.Width * 0.7f, bounds.Height)
+
+            Render.sprite glow_bounds (Color.White.O2a 220) sprite
+        | None -> ()
+
+        Render.rect (bounds.SliceB(2.0f)) !*(Palette.MAIN.O1)
+
+    /// Full bleed artwork when it's real, otherwise a panel with a glow - never a stretched preview
+    let draw (bounds: Rect) (art: EtternaArt) (key: string) (sprite: Sprite option) : bool =
+        if art.IsCrisp key then
+            match sprite with
+            | Some sprite ->
+                Render.sprite bounds Color.White sprite
+                true
+            | None ->
+                Render.rect bounds !*(Palette.DARK.O2)
+                false
+        else
+            glow bounds sprite
+            false
 
 /// A coloured pill, used for tags and keymode/msd badges
 module private Pill =
@@ -301,28 +339,23 @@ type EtternaPackCard(pack: EtternaOnlinePack, art: EtternaArt, activate: unit ->
         let inner = bounds.Shrink(22.0f, 16.0f)
         let text_width = inner.Width - 120.0f
 
-        Render.rect bounds !*(Palette.DARK.O2)
+        let art_key = sprintf "ETTERNA_PACK_%i" pack.id
 
-        // the banner is a tiny jpeg blown up, so it reads as a soft backdrop - kept bright on the
-        // right where there's no text, and washed dark under the text on the left
-        match
-            art.Get(
-                sprintf "ETTERNA_PACK_%i" pack.id,
-                EtternaText.t pack.banner_path,
-                EtternaText.t pack.bannerTinyThumb
-            )
-        with
-        | Some sprite -> Render.sprite bounds Color.White sprite
-        | None -> ()
+        let sprite =
+            art.Get(art_key, EtternaText.t pack.banner_path, EtternaText.t pack.bannerTinyThumb)
 
-        let bands = 6
-        let band_width = bounds.Width * 0.62f / float32 bands
-        let intensity = if this.Focused then 90 else 125
+        let full_bleed = ArtFill.draw bounds art art_key sprite
 
-        for i in 0 .. bands - 1 do
-            Render.rect
-                (Rect.FromSize(bounds.Left + band_width * float32 i, bounds.Top, band_width + 1.0f, bounds.Height))
-                (Palette.shadow (max 0 (intensity - 14 * i)))
+        if full_bleed then
+            // the real banner is behind the text, so wash it dark on the left where the text sits
+            let bands = 6
+            let band_width = bounds.Width * 0.62f / float32 bands
+            let intensity = if this.Focused then 90 else 125
+
+            for i in 0 .. bands - 1 do
+                Render.rect
+                    (Rect.FromSize(bounds.Left + band_width * float32 i, bounds.Top, band_width + 1.0f, bounds.Height))
+                    (Palette.shadow (max 0 (intensity - 14 * i)))
 
         // a little extra darkness at the very bottom, for the tags and size
         Render.rect (bounds.SliceB(64.0f)) (Palette.shadow (if this.Focused then 30 else 55))
@@ -454,9 +487,10 @@ type EtternaSongCard(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: Ette
 
         Render.rect bounds (!*(if this.Focused then Palette.MAIN.O3 else Palette.MAIN.O2))
 
-        match art.Get(art_key, EtternaText.t song.background, EtternaText.t song.backgroundTinyThumb) with
-        | Some sprite -> Render.sprite art_bounds Color.White sprite
-        | None -> Render.rect art_bounds Colors.shadow_2.O3
+        let sprite =
+            art.Get(art_key, EtternaText.t song.background, EtternaText.t song.backgroundTinyThumb)
+
+        ArtFill.draw art_bounds art art_key sprite |> ignore
 
         CardOutline.draw bounds 2.0f (if this.Focused then !*(Palette.ACCENT) else !*(Palette.MAIN.O1))
 
