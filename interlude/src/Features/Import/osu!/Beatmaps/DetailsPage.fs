@@ -260,6 +260,12 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         else
             sprintf "%s %s" Icons.PLAY %"beatmap_browser.details.preview"
 
+    /// The preview mixes straight into whatever is playing otherwise, so the music is muted while it
+    /// runs and comes back afterwards
+    let set_preview_playing (playing: bool) : unit =
+        preview_playing <- playing
+        Audio.set_music_muted playing
+
     let download_label () =
         match download_status with
         | BeatmapDownloadStatus.NotDownloaded -> Icons.DOWNLOAD + " " + %"beatmap_browser.details.download"
@@ -304,10 +310,10 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         match preview_sound with
         | Some sound when preview_playing ->
             sound.Stop()
-            preview_playing <- false
+            set_preview_playing false
         | Some sound ->
             sound.Play(0.4)
-            preview_playing <- true
+            set_preview_playing true
         | None ->
             if not preview_loading then
                 preview_loading <- true
@@ -327,7 +333,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                                     let sound = SoundEffect.FromStream(sprintf "OSU_PREVIEW_%i" data.id, stream)
                                     sound.Play(0.4)
                                     preview_sound <- Some sound
-                                    preview_playing <- true
+                                    set_preview_playing true
                                 with err ->
                                     Logging.Warn "Could not play the osu! preview: %O" err
                         | None -> ()
@@ -357,7 +363,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             preview_sound <- None
         | None -> ()
 
-        preview_playing <- false
+        set_preview_playing false
 
     /// Downloads an image from a description once, and uploads it when it arrives
     member private this.RequestImage(url: string) : unit =
@@ -512,7 +518,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
         // the preview button goes back to normal when the sound has finished by itself
         if preview_playing then
             match preview_sound with
-            | Some sound when not sound.IsPlaying -> preview_playing <- false
+            | Some sound when not sound.IsPlaying -> set_preview_playing false
             | _ -> ()
 
         // a link in the description opens in the browser

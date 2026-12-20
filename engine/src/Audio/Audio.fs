@@ -76,11 +76,13 @@ module Audio =
     let mutable private mix_window_focused = true
     let mutable private mix_fx_fade = 1.0
     let mutable private mix_song_fade = 1.0
+    let mutable private mix_music_muted = false
 
     let private apply_volume () =
         let focus = if mix_window_focused then 1.0 else mix_unfocused
+        let muted = if mix_music_muted then 0.0 else 1.0
         Bass.GlobalSampleVolume <- int (mix_master * mix_fx_fade * focus * MAX_VOLUME) |> max 0
-        Bass.GlobalStreamVolume <- int (mix_master * mix_music * mix_song_fade * focus * MAX_VOLUME) |> max 0
+        Bass.GlobalStreamVolume <- int (mix_master * mix_music * mix_song_fade * focus * muted * MAX_VOLUME) |> max 0
         SoundEffectLevel.effects <- mix_effects
         SoundEffectLevel.ui <- mix_ui
 
@@ -99,6 +101,11 @@ module Audio =
 
     let set_focused (is_focused: bool) =
         mix_window_focused <- is_focused
+        apply_volume ()
+
+    /// Silences the music without touching the volume settings - used while a preview is playing
+    let set_music_muted (muted: bool) =
+        mix_music_muted <- muted
         apply_volume ()
 
     /// A 0 to 1 multiplier used by screen transitions to fade the audio out and back in
