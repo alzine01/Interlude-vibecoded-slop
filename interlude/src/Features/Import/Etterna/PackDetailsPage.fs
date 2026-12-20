@@ -590,10 +590,7 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
     let mutable generation = 0
 
     let json_downloader =
-        { new Async.CancelQueue<
-            (string * int * int * (unit -> unit)),
-            (Result<EtternaOnlineSongResponse, string> * int * int * (unit -> unit))
-         >() with
+        { new Async.CancelQueue<(string * int * int * (unit -> unit)), (Result<EtternaOnlineSongResponse, string> * int * int * (unit -> unit))>() with
             override this.Process((url, page, gen, action_at_bottom)) =
                 async {
                     match! WebServices.download_json_async<EtternaOnlineSongResponse>(url) with
