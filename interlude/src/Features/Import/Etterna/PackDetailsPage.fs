@@ -236,11 +236,47 @@ type private SongArtworkPanel(art: EtternaArt, song: EtternaOnlineSong) =
 
         CardOutline.draw frame 2.0f !*(Palette.MAIN.O1)
 
-/// The pack a song comes from: its ratings, then the rest of the details
-type private SongPackPanel(pack: EtternaOnlinePack) =
+/// The pack's ratings drawn as bars, so the numbers can be read at a glance
+type private SkillBars(pack: EtternaOnlinePack) =
     inherit StaticWidget(NodeType.None)
 
     let skills = EtternaPack.skills pack
+
+    override this.Draw() : unit =
+        let bounds = this.Bounds
+        Section.header (Rect.FromSize(bounds.Left, bounds.Top, bounds.Width, 30.0f)) %"etterna_pack_browser.pack_skills"
+
+        let mutable y = bounds.Top + 42.0f
+        let label_width = 105.0f
+        let value_width = 58.0f
+        let bar_left = bounds.Left + label_width
+        let bar_width = max 40.0f (bounds.Width - label_width - value_width)
+
+        for name, value in skills do
+            let colour = EtternaColours.of_msd value
+
+            Text.draw_aligned(Style.font, name, 15.0f, bounds.Left, y, Colors.grey_2, Alignment.LEFT)
+
+            Text.draw_aligned(
+                Style.font,
+                sprintf "%.2f" value,
+                15.0f,
+                bounds.Right,
+                y,
+                colour,
+                Alignment.RIGHT
+            )
+
+            let bar = Rect.FromSize(bar_left, y + 7.0f, bar_width, 7.0f)
+            Render.rect bar !*(Palette.MAIN.O1)
+            Render.rect (Rect.FromSize(bar.Left, bar.Top, bar.Width * min 1.0f (value / 35.0f), bar.Height)) (colour.O3)
+
+            y <- y + 27.0f
+
+/// The pack's size, song count, plays and tags
+type private PackDetailsPanel(pack: EtternaOnlinePack) =
+    inherit StaticWidget(NodeType.None)
+
     let tags = EtternaPack.tags pack
 
     override this.Draw() : unit =
@@ -256,14 +292,7 @@ type private SongPackPanel(pack: EtternaOnlinePack) =
             Text.draw_aligned(Style.font, value, 15.0f, bounds.Right, y, value_color, Alignment.RIGHT)
             y <- y + height
 
-        header %"etterna_pack_browser.pack_skills"
-
-        for name, value in skills do
-            row name (sprintf "%.2f" value) (EtternaColours.of_msd value) 26.0f
-
-        y <- y + 6.0f
         header %"etterna_pack_browser.details"
-
         row (%"etterna_pack_browser.card.pack") (EtternaText.t pack.name) Colors.cyan_accent 28.0f
 
         let size = EtternaText.t pack.size
@@ -283,14 +312,91 @@ type private SongPackPanel(pack: EtternaOnlinePack) =
                 Text.draw_aligned(Style.font, line, 14.0f, bounds.Left, y, Colors.cyan_accent, Alignment.LEFT)
                 y <- y + 22.0f
 
-/// A single song's page: banner, its charts and artwork, and the pack it comes from
+/// A few other songs from the same pack, so the page can be explored without going back
+type private PackSongsTeaser(pack: EtternaOnlinePack, current: EtternaOnlineSong, open_song: EtternaOnlineSong -> unit) =
+    inherit StaticWidget(NodeType.None)
+
+    let mutable songs: EtternaOnlineSong list = []
+    let mutable row_rects: (Rect * EtternaOnlineSong) list = []
+    let mutable started = false
+
+    override this.Init(parent: Widget) : unit =
+        if not started then
+            started <- true
+
+            async {
+                match! WebServices.download_json_async<EtternaOnlineSongResponse>(EtternaOnline.songs_url pack.id 0) with
+                | WebResult.Ok data ->
+                    let others =
+                        data.data
+                        |> Array.filter(fun s -> s.id <> current.id)
+                        |> Array.truncate 3
+                        |> List.ofArray
+
+                    GameThread.defer(fun () -> songs <- others)
+                | WebResult.HttpError code -> Logging.Debug "Couldn't load sibling songs: http %i" code
+                | WebResult.Exception err -> Logging.Debug "Couldn't load sibling songs: %O" err
+            }
+            |> Async.Start
+
+        base.Init(parent)
+
+    override this.Update(elapsed_ms: float, moved: bool) : unit =
+        for rect, song in row_rects do
+            if Mouse.hover rect && Mouse.left_clicked () then
+                Style.click.Play()
+                open_song song
+
+        base.Update(elapsed_ms, moved)
+
+    override this.Draw() : unit =
+        let bounds = this.Bounds
+        Section.header (Rect.FromSize(bounds.Left, bounds.Top, bounds.Width, 30.0f)) %"etterna_pack_browser.more_from_pack"
+
+        let mutable y = bounds.Top + 40.0f
+        let mutable rects = []
+
+        for song in songs do
+            let row = Rect.FromSize(bounds.Left, y, bounds.Width, 34.0f)
+
+            if row.Bottom <= bounds.Bottom + 4.0f then
+                rects <- (row, song) :: rects
+
+                Render.rect row Colors.shadow_1.O2
+
+                Text.draw_aligned(
+                    Style.font,
+                    TextWrap.truncate 16.0f (row.Width - 90.0f) (EtternaText.t song.name),
+                    16.0f,
+                    row.Left + 12.0f,
+                    row.Top + 5.0f,
+                    Colors.grey_1,
+                    Alignment.LEFT
+                )
+
+                match EtternaSong.best_msd song with
+                | Some msd ->
+                    Text.draw_aligned(
+                        Style.font,
+                        sprintf "%.2f" msd,
+                        15.0f,
+                        row.Right - 12.0f,
+                        row.Top + 6.0f,
+                        EtternaColours.of_msd msd,
+                        Alignment.RIGHT
+                    )
+                | None -> ()
+
+                y <- y + 38.0f
+
+        row_rects <- rects
+
+/// A single song's page, laid out like the osu! details page: hero, then a body of sections
 type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, art: EtternaArt) =
     inherit Page()
 
     override this.Content() : Widget =
         let author = EtternaText.t song.author
-
-        let subtitle = sprintf "%s %s" %"etterna_pack_browser.card.by" (EtternaText.t song.artist)
 
         let stats_line =
             [
@@ -312,7 +418,7 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
                 EtternaText.t song.banner,
                 artwork,
                 EtternaText.t song.name,
-                subtitle,
+                sprintf "%s %s" %"etterna_pack_browser.card.by" (EtternaText.t song.artist),
                 "",
                 stats_line
             )
@@ -329,7 +435,8 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
                             (int (EtternaPackDownload.progress pack.id * 100.0f))
                     | EtternaDownloadStatus.Installed -> sprintf "%s %s" Icons.CHECK %"etterna_pack_browser.installed"
                     | EtternaDownloadStatus.DownloadFailed -> sprintf "%s %s" Icons.X %"etterna_pack_browser.error"
-                    | EtternaDownloadStatus.NotDownloaded -> sprintf "%s %s" Icons.DOWNLOAD %"etterna_pack_browser.download_pack"
+                    | EtternaDownloadStatus.NotDownloaded ->
+                        sprintf "%s %s" Icons.DOWNLOAD %"etterna_pack_browser.download_pack"
                 ),
                 (fun () ->
                     match EtternaPackDownload.status pack.id with
@@ -353,24 +460,31 @@ type EtternaSongDetailsPage(pack: EtternaOnlinePack, song: EtternaOnlineSong, ar
             )
                 .Position(Position.SliceB(60.0f).SliceL(310.0f, 340.0f))
 
+        let open_song (other: EtternaOnlineSong) : unit =
+            EtternaSongDetailsPage(pack, other, art).Show()
+
         EtternaPageBackdrop(
             NavigationContainer
                 .Column()
                 .With(
                     // navigation focuses the first child, so it has to be something focusable
                     Dummy(NodeType.Leaf),
-                    banner.Position(Position.SliceT(180.0f)),
+                    banner.Position(Position.SliceT(170.0f)),
                     SongStatsStrip(song)
-                        .Position(Position.ShrinkT(192.0f).SliceT(30.0f).ShrinkL(40.0f).ShrinkR(40.0f)),
+                        .Position(Position.ShrinkT(182.0f).SliceT(30.0f).ShrinkL(40.0f).ShrinkR(470.0f)),
                     SongChartsPanel(song)
-                        .Position(Position.ShrinkT(234.0f).ShrinkB(460.0f).ShrinkL(40.0f).ShrinkR(470.0f)),
+                        .Position(Position.ShrinkT(226.0f).ShrinkL(40.0f).ShrinkR(470.0f).SliceT(150.0f)),
                     SongArtworkPanel(art, song)
-                        .Position(Position.ShrinkB(90.0f).SliceB(330.0f).ShrinkL(40.0f).ShrinkR(470.0f)),
-                    SongPackPanel(pack).Position(Position.ShrinkT(234.0f).ShrinkB(90.0f).SliceR(430.0f)),
+                        .Position(Position.ShrinkT(384.0f).ShrinkL(40.0f).ShrinkR(470.0f).SliceT(236.0f)),
+                    PackSongsTeaser(pack, song, open_song)
+                        .Position(Position.ShrinkT(628.0f).ShrinkB(80.0f).ShrinkL(40.0f).ShrinkR(470.0f)),
+                    SkillBars(pack).Position(Position.ShrinkT(226.0f).SliceT(262.0f).SliceR(430.0f)),
+                    PackDetailsPanel(pack).Position(Position.ShrinkT(496.0f).ShrinkB(80.0f).SliceR(430.0f)),
                     download,
                     open_online
                 )
         )
+            .Position(Position.DEFAULT.ShrinkB(76.0f))
 
     override this.Title = EtternaText.t song.name
 
@@ -524,6 +638,7 @@ type EtternaPackDetailsPage(pack: EtternaOnlinePack, art: EtternaArt) =
                     LoadingIndicator.Border(fun () -> loading)
                 )
         )
+            .Position(Position.DEFAULT.ShrinkB(76.0f))
 
     override this.Title = EtternaText.t pack.name
 
