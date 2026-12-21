@@ -304,6 +304,26 @@ module BeatmapFilters =
 
         String.concat " " parts
 
+    /// Everything a search depends on, so a change can be told apart from a redraw
+    let signature () : string =
+        String.concat
+            "|"
+            [
+                hint_query ()
+                stars_range ()
+                bpm_range ()
+                length_range ()
+                genre.Value
+                language.Value
+            ]
+
+    /// Filters the mirror can't apply itself, so they have to be matched here against whatever pages
+    /// have been read - the more of these are set, the deeper a search has to read
+    let client_only_count () : int =
+        [ stars.Value; bpm.Value; length.Value; genre.Value; language.Value ]
+        |> List.filter(fun value -> value <> ANY)
+        |> List.length
+
     /// How many filters are set, for the badge on the Filters button
     let active_count () : int =
         [
@@ -474,12 +494,15 @@ type BeatmapBrowserPage() =
                 (status_string())
                 (category_string ())
 
+    /// The ids on screen last time, so a page that adds nothing new doesn't rebuild the whole grid
+    let mutable last_shown: int array = [||]
+
     /// Redraws the grid from the sets that have been loaded, applying the filters and the ordering
     let rebuild () : unit =
-        items.Clear()
-
         let visible =
             loaded
+            // a set can arrive twice when new maps are ranked mid-search and the offsets shift
+            |> Seq.distinctBy(fun set -> set.id)
             |> Seq.filter BeatmapFilters.matches
             |> fun sets ->
                 if query_order.Value = "rating" then
@@ -490,9 +513,16 @@ type BeatmapBrowserPage() =
             |> Array.ofSeq
 
         result_count <- visible.Length
+        let shown = visible |> Array.map(fun set -> set.id)
 
-        for mapset in visible do
-            items.Add(BeatmapImportCard(mapset, (fun () -> BeatmapDetailsPage(mapset).Show()), thumbnails.GetCard))
+        // a filtered search reads dozens of pages, and most of them add nothing that matches - so
+        // only touch the cards when the list on screen would actually change
+        if shown <> last_shown then
+            last_shown <- shown
+            items.Clear()
+
+            for mapset in visible do
+                items.Add(BeatmapImportCard(mapset, (fun () -> BeatmapDetailsPage(mapset).Show()), thumbnails.GetCard))
 
     /// A query the exact mirror couldn't complete, waiting to be asked of the fuzzy one
     let mutable unanswered_query: string option = None
@@ -503,6 +533,22 @@ type BeatmapBrowserPage() =
 
     /// A search to repeat without its `keys=` hint, for a mirror that doesn't understand it
     let mutable keys_retry: BeatmapSearch option = None
+
+    /// A page to ask for again, after the mirror failed to answer it
+    let mutable retry_page: BeatmapSearch option = None
+    let mutable retries = 0
+
+    /// How many pages this scan may read before it waits for the user, and the request it stopped on
+    let mutable page_cap = 8
+    let mutable rate_limited = false
+    let mutable last_request: BeatmapSearch option = None
+
+    /// Milliseconds since the page opened, and when a filter change should be turned into a search
+    let mutable clock = 0.0
+    let mutable rescan_at = 0.0
+
+    /// The filters the scan that's loaded was started with
+    let mutable last_signature = ""
 
     /// How many pages of results the current search has pulled in, and the hint it was asked with
     let mutable pages_loaded = 0
@@ -515,8 +561,11 @@ type BeatmapBrowserPage() =
                     match! WebServices.download_json_async(request.Url) with
                     | WebResult.Ok(data: MinoBeatmapSearch) -> return Some data, request
                     | WebResult.HttpError 429 ->
-                        Logging.Error("Mino rate limit hit")
-                        Threading.Thread.Sleep(60000)
+                        // the mirror wants us to slow down - stop the scan instead of retrying, and
+                        // don't sit on the download thread for a minute waiting it out
+                        Logging.Error "Mino rate limit hit"
+                        rate_limited <- true
+                        Threading.Thread.Sleep(2000)
                         return None, request
                     | WebResult.HttpError code ->
                         Logging.Error "Mino API returned code %i" code
@@ -537,27 +586,37 @@ type BeatmapBrowserPage() =
                     rebuild ()
 
                     let matching = loaded |> Seq.filter BeatmapFilters.matches |> Seq.length
+                    let client_only = BeatmapFilters.client_only_count ()
 
-                    // A filter can leave a page of 50 with only a few matches, so keep asking for pages
-                    // rather than showing a list that is 4 entries long. When the mirror isn't applying
-                    // any of the filters itself it's worth digging a lot deeper.
-                    let page_limit = if request.Hints then 8 else 12
+                    // A filter can leave a page of 50 with only a handful of matches, so keep asking for
+                    // pages rather than showing a list that is 1 entry long. Filters the mirror can't
+                    // apply itself need a search that reads a lot deeper before it stops.
+                    let target = if client_only > 0 then 60 else 30
 
-                    if BeatmapFilters.active_count () > 0 && matching < 30 && pages_loaded < page_limit then
+                    if BeatmapFilters.active_count () > 0 && matching < target && pages_loaded < page_cap then
                         continue_from <- Some request
                     else
                         when_at_bottom <- Some request.NextPage
 
                     loading <- false
                 | _ ->
-                    if request.Hints && request.Page = 0 then
-                        // that mirror doesn't understand `keys=`, so ask again without it and let the
-                        // results be filtered here instead
+                    if rate_limited then
+                        // a rate limit ends the scan quietly; the next search will try again
+                        rate_limited <- false
+                        loading <- false
+                    elif request.Page = 0 && request.Hints then
+                        // that mirror doesn't understand the search hints, so ask again without them
+                        // and let the results be filtered here instead
                         keys_retry <- Some request
                     // catboy needs every word in full, so a half-typed word finds nothing there
                     // rather than show 'no results', ask the fuzzy mirror once before giving up
                     elif request.Kind = BeatmapSearchKind.Exact && request.Page = 0 && request.Query.Trim() <> "" then
                         unanswered_query <- Some request.Query
+                    elif request.Page > 0 && data.IsNone && retries < 2 then
+                        // a page can just fail on a busy mirror - without this the scan quietly stops
+                        // partway and the list looks far shorter than it should be
+                        retries <- retries + 1
+                        retry_page <- Some request
                     else
                         loading <- false
         }
@@ -566,14 +625,16 @@ type BeatmapBrowserPage() =
         loading <- true
         when_at_bottom <- None
 
-        json_downloader.Request(
+        let request =
             { Url = search_url use_hints kind query page
               Query = query
               Page = page
               Kind = kind
               Hints = use_hints
               NextPage = (fun () -> search_with kind query (page + 1) use_hints) }
-        )
+
+        last_request <- Some request
+        json_downloader.Request request
 
     let search (kind: BeatmapSearchKind) (query: string) (page: int) : unit =
         search_with kind query page true
@@ -581,11 +642,34 @@ type BeatmapBrowserPage() =
     let begin_search (query: string) : unit =
         unanswered_query <- None
         keys_retry <- None
+        retry_page <- None
+        retries <- 0
+        rate_limited <- false
         pages_loaded <- 0
         last_hints <- BeatmapFilters.hint_query ()
+        last_signature <- BeatmapFilters.signature ()
+        last_request <- None
+        last_shown <- [||]
+
+        // filters the mirror can't apply need far more pages read before the list is worth looking at
+        page_cap <-
+            if BeatmapFilters.client_only_count () > 0 then 24
+            elif BeatmapFilters.active_count () > 0 then 12
+            else 8
+
         loaded.Clear()
         rebuild ()
         search BeatmapSearchKind.Exact query 0
+
+    /// Reads a few more pages of the scan that is already loaded, which is what a change to a
+    /// client-side filter needs - a new search would throw away the pages it has already read
+    let resume_scan () : unit =
+        match last_request with
+        | Some request when not loading ->
+            page_cap <- pages_loaded + 12
+            continue_from <- Some request
+        | Some _ -> rebuild ()
+        | None -> begin_search search_text.Value
 
     let statuses = statuses |> Setting.trigger(fun _ -> begin_search search_text.Value)
 
@@ -600,9 +684,20 @@ type BeatmapBrowserPage() =
             )
             .With(
                 Dummy(NodeType.Leaf),
-                scroll_container,
+                scroll_container.Position(Position.ShrinkB(30.0f)),
                 EmptyState(Icons.SEARCH, %"beatmap_browser.no_results")
-                    .Conditional(fun () -> not loading && result_count = 0)
+                    .Conditional(fun () -> not loading && result_count = 0),
+                // a filtered search reads pages in the background, so it has to say so - otherwise a
+                // list of two results looks broken rather than still filling up
+                Text(fun () ->
+                    if loading then
+                        sprintf "%i %s · %s" result_count (%"beatmap_browser.results") (%"beatmap_browser.scanning")
+                    else
+                        sprintf "%i %s · %i %s" result_count (%"beatmap_browser.results") pages_loaded (%"beatmap_browser.pages")
+                )
+                    .Color(Colors.text_greyout)
+                    .Align(Alignment.CENTER)
+                    .Position(Position.SliceB(30.0f))
             )
 
     let filters_button =
@@ -698,12 +793,12 @@ type BeatmapBrowserPage() =
 
         BeatmapFilters.attach(fun () ->
             GameThread.defer(fun () ->
-                // the keymode is the one filter the mirror can also apply, so changing it means
-                // asking again; the others only narrow what has already been loaded
-                if BeatmapFilters.hint_query () <> last_hints then
-                    begin_search search_text.Value
-                else
-                    rebuild ()
+                rebuild ()
+
+                // a filter change moves the goalposts for the scan, but it is one change of many while
+                // the filter page is open - so the search waits half a second for the tweaking to stop
+                if BeatmapFilters.signature () <> last_signature then
+                    rescan_at <- clock + 500.0
             )
         )
         base.Init(parent)
@@ -719,6 +814,18 @@ type BeatmapBrowserPage() =
 
     override this.Update(elapsed_ms: float, moved: bool) : unit =
         json_downloader.Join()
+        clock <- clock + elapsed_ms
+
+        if rescan_at > 0.0 && clock >= rescan_at then
+            rescan_at <- 0.0
+
+            if BeatmapFilters.hint_query () <> last_hints then
+                // the mirror narrows by artist and keymode, so those need a search from the top
+                begin_search search_text.Value
+            else
+                // everything else is matched here, so more pages is all it needs
+                last_signature <- BeatmapFilters.signature ()
+                resume_scan ()
 
         match keys_retry with
         | Some request ->
@@ -734,6 +841,12 @@ type BeatmapBrowserPage() =
         | Some query ->
             unanswered_query <- None
             search BeatmapSearchKind.Fuzzy query 0
+        | None -> ()
+
+        match retry_page with
+        | Some request ->
+            retry_page <- None
+            search_with request.Kind request.Query request.Page request.Hints
         | None -> ()
 
         match continue_from with
