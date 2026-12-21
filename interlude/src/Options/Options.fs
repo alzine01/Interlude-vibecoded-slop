@@ -193,7 +193,6 @@ type GameOptions =
         AssistClapSound: Setting<string>
         AssistMetronome: Setting<bool>
         AssistMetronomeSound: Setting<string>
-        AssistVolume: Setting.Bounded<float>
 
         OsuMount: Setting<MountedChartSource option>
         QuaverMount: Setting<MountedChartSource option>
@@ -281,7 +280,6 @@ type GameOptions =
             AssistClapSound = Setting.simple "clap"
             AssistMetronome = Setting.simple false
             AssistMetronomeSound = Setting.simple "click"
-            AssistVolume = Setting.bounded (0.0, 1.0) 0.5
 
             OsuMount = Setting.simple None
             QuaverMount = Setting.simple None

@@ -203,7 +203,8 @@ type private ModSelectPage(change_rate: Rate -> unit) =
                 PageButton(%"gameplay.pacemaker", fun () -> PacemakerOptionsPage().Show())
                     .Icon(Icons.FLAG)
                     .Help(Help.Info("gameplay.pacemaker"))
-                    .Pos(19),
+                    .Position(page_position(19, 2, PageWidth.Normal).SlicePercentL(0.5f)
+                        .ShrinkR(Style.PADDING * 0.5f)),
 
                 PageButton(
                     %"gameplay.assists",
@@ -211,7 +212,8 @@ type private ModSelectPage(change_rate: Rate -> unit) =
                 )
                     .Icon(Icons.ACTIVITY)
                     .Help(Help.Info("gameplay.assists"))
-                    .Pos(21),
+                    .Position(page_position(19, 2, PageWidth.Normal).SlicePercentR(0.5f)
+                        .ShrinkL(Style.PADDING * 0.5f)),
 
                 PageSetting(
                     %"mods.mod_status",

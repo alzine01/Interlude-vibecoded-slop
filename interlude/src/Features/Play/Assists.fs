@@ -21,41 +21,64 @@ module AssistSound =
 
     // ---------------------------------------------------------------- sound design
 
-    /// An exponential decay envelope, in milliseconds
-    let private envelope (length_ms: float) (decay_ms: float) : float32 array =
-        let length = int (SAMPLE_RATE * length_ms / 1000.0)
+    let private length_of (milliseconds: float) : int =
+        max 1 (int (SAMPLE_RATE * milliseconds / 1000.0))
 
-        Array.init length (fun i ->
-            let t = float i / SAMPLE_RATE * 1000.0
-            float32 (exp (-t / decay_ms))
-        )
-
-    let private sine (freq: float) (env: float32 array) : float32 array =
-        env
-        |> Array.mapi(fun i a ->
-            a * float32 (sin (2.0 * Math.PI * freq * float i / SAMPLE_RATE))
-        )
-
-    let private noise (seed: int) (env: float32 array) : float32 array =
+    /// A tone that slides in pitch and decays, with an optional burst of noise on the front of it.
+    /// A still sine wave with a hard start is what made the first version sound like a test tone.
+    let private tone
+        (seed: int)
+        (start_freq: float)
+        (end_freq: float)
+        (length_ms: float)
+        (decay_ms: float)
+        (attack_ms: float)
+        (noise_amount: float)
+        (noise_decay_ms: float)
+        : float32 array =
+        let length = length_of length_ms
+        let samples = Array.zeroCreate<float32> length
         let rng = Random(seed)
-        env |> Array.map(fun a -> a * float32 (rng.NextDouble() * 2.0 - 1.0))
+        let mutable phase = 0.0
 
-    /// Adds two sounds of different lengths together
-    let private mix (a: float32 array) (b: float32 array) : float32 array =
-        Array.init
-            (max a.Length b.Length)
-            (fun i ->
-                (if i < a.Length then a.[i] else 0.0f) + (if i < b.Length then b.[i] else 0.0f)
-            )
+        for i = 0 to length - 1 do
+            let t = float i / SAMPLE_RATE * 1000.0
+            let progress = float i / float length
 
-    /// Scales so the loudest sample hits the given level, which keeps the assists from being deafening
-    let private normalise (peak: float32) (samples: float32 array) : float32 array =
-        let loudest = samples |> Array.fold(fun best s -> max best (abs s)) 0.0f
+            let freq = start_freq + (end_freq - start_freq) * progress
+            phase <- phase + 2.0 * Math.PI * freq / SAMPLE_RATE
 
-        if loudest <= 0.0f then
-            samples
-        else
-            samples |> Array.map(fun s -> s * peak / loudest)
+            let body = sin phase * exp (-t / decay_ms)
+            let transient = (rng.NextDouble() * 2.0 - 1.0) * noise_amount * exp (-t / noise_decay_ms)
+            let attack = if attack_ms <= 0.0 then 1.0 else min 1.0 (t / attack_ms)
+
+            samples.[i] <- float32 ((body + transient) * attack)
+
+        samples
+
+    /// Three quick bursts of smoothed noise - what a clap actually is, rather than one long hiss
+    let private clap (seed: int) (length_ms: float) : float32 array =
+        let length = length_of length_ms
+        let samples = Array.zeroCreate<float32> length
+        let rng = Random(seed)
+        let mutable smoothed = 0.0
+
+        for i = 0 to length - 1 do
+            let t = float i / SAMPLE_RATE * 1000.0
+            let mutable envelope = 0.0
+
+            for burst = 0 to 2 do
+                let start = float burst * 9.0
+
+                if t >= start then
+                    let quieter = 1.0 - float burst * 0.25
+                    envelope <- max envelope (exp (-(t - start) / 7.0) * quieter)
+
+            // averaging consecutive samples takes the hiss out and leaves a body behind
+            smoothed <- smoothed * 0.6 + (rng.NextDouble() * 2.0 - 1.0) * 0.4
+            samples.[i] <- float32 (smoothed * envelope * 1.7)
+
+        samples
 
     /// 16-bit mono PCM - the smallest thing BASS will always read back
     let private wav (samples: float32 array) : byte array =
@@ -84,25 +107,20 @@ module AssistSound =
 
     let private render (kind: string) (style: string) : float32 array =
         match kind, style with
-        // hitting a note: bright and very short so it sits between the notes it's helping with
-        | "tick", "wood" ->
-            mix (sine 780.0 (envelope 22.0 5.0)) (sine 1560.0 (envelope 22.0 4.0) |> Array.map(fun s -> s * 0.5f))
-            |> normalise 0.6f
-        | "tick", "beep" -> sine 980.0 (envelope 34.0 14.0) |> normalise 0.55f
-        | "tick", _ -> sine 1700.0 (envelope 14.0 3.5) |> normalise 0.6f
-        // clap: on every note's time, so it's the rhythm aid rather than feedback
-        | "clap", "snap" ->
-            mix (noise 2 (envelope 20.0 4.0)) (sine 2400.0 (envelope 20.0 4.0) |> Array.map(fun s -> s * 0.4f))
-            |> normalise 0.5f
-        | "clap", "tone" -> sine 1250.0 (envelope 26.0 8.0) |> normalise 0.5f
-        | "clap", _ -> noise 1 (envelope 45.0 12.0) |> normalise 0.5f
-        // metronome: needs to be audible under the song for a whole chart
-        | "metronome", "wood" ->
-            mix (sine 1050.0 (envelope 24.0 6.0)) (sine 2100.0 (envelope 24.0 5.0) |> Array.map(fun s -> s * 0.45f))
-            |> normalise 0.55f
-        | "metronome", "beep" -> sine 720.0 (envelope 38.0 15.0) |> normalise 0.55f
-        | "metronome", _ -> sine 1400.0 (envelope 18.0 5.0) |> normalise 0.55f
-        | _ -> sine 1400.0 (envelope 18.0 5.0) |> normalise 0.5f
+        // hitting a note - a short wooden knock rather than a beep, because this one plays thousands
+        // of times in a chart
+        | "tick", "wood" -> tone 11 950.0 620.0 30.0 9.0 0.4 0.25 2.0 |> normalise 0.55f
+        | "tick", "beep" -> tone 12 1250.0 1150.0 42.0 18.0 1.5 0.0 1.0 |> normalise 0.5f
+        | "tick", _ -> tone 13 2100.0 1500.0 24.0 7.0 0.3 0.35 1.5 |> normalise 0.55f
+        // clap - on every note's time, so it's the rhythm aid rather than feedback
+        | "clap", "snap" -> tone 21 3200.0 2100.0 22.0 6.0 0.2 0.5 1.2 |> normalise 0.5f
+        | "clap", "tone" -> tone 22 1350.0 1250.0 34.0 12.0 1.0 0.1 1.0 |> normalise 0.5f
+        | "clap", _ -> clap 23 55.0 |> normalise 0.55f
+        // metronome - has to stay audible under a whole chart
+        | "metronome", "wood" -> tone 31 1100.0 780.0 40.0 13.0 0.5 0.2 2.0 |> normalise 0.55f
+        | "metronome", "beep" -> tone 32 830.0 800.0 55.0 26.0 2.5 0.0 1.0 |> normalise 0.5f
+        | "metronome", _ -> tone 33 1650.0 1400.0 30.0 9.0 0.4 0.25 1.5 |> normalise 0.55f
+        | _ -> tone 99 1400.0 1200.0 30.0 10.0 0.5 0.2 2.0 |> normalise 0.5f
 
     // ---------------------------------------------------------------- caching + playback
 
@@ -187,7 +205,9 @@ type Assists(chart: Charts.Chart) =
     let mutable beat_cursor = 0
     let mutable last_time = -Time.infinity
 
-    let volume () = options.AssistVolume.Value * 0.5
+    /// The assists are effects, so the effects volume slider in the options is the only volume knob
+    /// they have - this is just the base level they sit at within that
+    let LEVEL = 0.5
 
     /// Jumps the cursors to a time without playing everything in between
     let seek (time: Time) : unit =
@@ -207,29 +227,32 @@ type Assists(chart: Charts.Chart) =
         AssistSound.preload ()
         seek 0.0f<ms>
 
-    /// Call once a frame with the current chart time
-    member this.Update(chart_time: Time) : unit =
+    /// Call once a frame with the current chart time, and how much chart time the frame will cover.
+    /// Sounds due inside that window are played now, so on average they leave the speakers on the
+    /// beat rather than up to a frame after it.
+    member this.Update(chart_time: Time, lookahead: Time) : unit =
         // a pause, a retry or a seek would otherwise dump every missed sound at once
         if chart_time < last_time - 500.0f<ms> || chart_time - last_time > 1000.0f<ms> then
             seek chart_time
         else
-            let level = volume ()
+            let horizon = chart_time + min lookahead 40.0f<ms>
+            let level = LEVEL
             let played = ref 0
 
             // plays one sound per due entry, giving up on the rest of the frame so a burst of notes
             // can't turn into a wall of clicks
             let advance (times: Time array) (cursor: int ref) (on_due: int -> unit) : unit =
-                let mutable due = cursor.Value < times.Length && times.[cursor.Value] <= chart_time
+                let mutable due = cursor.Value < times.Length && times.[cursor.Value] <= horizon
 
                 while due && played.Value < AssistSound.max_per_frame do
                     on_due cursor.Value
                     played.Value <- played.Value + 1
                     cursor.Value <- cursor.Value + 1
-                    due <- cursor.Value < times.Length && times.[cursor.Value] <= chart_time
+                    due <- cursor.Value < times.Length && times.[cursor.Value] <= horizon
 
             // moves a cursor along without playing, for an assist that's switched off
             let skip (times: Time array) (cursor: int ref) : unit =
-                while cursor.Value < times.Length && times.[cursor.Value] <= chart_time do
+                while cursor.Value < times.Length && times.[cursor.Value] <= horizon do
                     cursor.Value <- cursor.Value + 1
 
             let note_position = ref note_cursor
@@ -260,7 +283,7 @@ type Assists(chart: Charts.Chart) =
     /// Call when a note is hit
     member this.NoteHit() : unit =
         if options.AssistTick.Value then
-            AssistSound.play "tick" options.AssistTickSound.Value (volume ())
+            AssistSound.play "tick" options.AssistTickSound.Value LEVEL
 
 /// The toggles and sound choices for the assists, opened from the mods menu like pacemaker
 type AssistsOptionsPage() =
@@ -292,13 +315,7 @@ type AssistsOptionsPage() =
                     %"gameplay.assists.metronome_sound",
                     SelectDropdown(AssistSound.metronome_styles, options.AssistMetronomeSound)
                 )
-                    .Pos(12),
-                PageSetting(
-                    %"gameplay.assists.volume",
-                    Slider.Percent(options.AssistVolume |> Setting.f32)
-                )
-                    .Help(Help.Info("gameplay.assists.volume"))
-                    .Pos(15)
+                    .Pos(12)
             )
 
     override this.Title = sprintf "%s %s" Icons.ACTIVITY (%"gameplay.assists")

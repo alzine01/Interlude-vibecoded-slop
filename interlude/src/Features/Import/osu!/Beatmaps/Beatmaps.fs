@@ -196,6 +196,16 @@ module BeatmapFilters =
             && contains genre.Value (MinoField.named set.genre)
             && contains language.Value (MinoField.named set.language)
 
+    /// osu!'s search understands `keys=N` for mania, and the mirrors pass it along - narrowing the
+    /// search itself is the only way to get every 7K map rather than the 7K maps on page 1
+    let keys_query () : string =
+        match keys.Value with
+        | "8" -> ""
+        | id ->
+            match Int32.TryParse id with
+            | true, wanted -> sprintf " keys=%i" wanted
+            | _ -> ""
+
     /// How many filters are set, for the badge on the Filters button
     let active_count () : int =
         [
@@ -232,6 +242,9 @@ type private BeatmapSearch =
         Query: string
         Page: int
         Kind: BeatmapSearchKind
+        /// Whether the query carried a `keys=` hint, which a mirror that doesn't understand it will
+        /// answer with nothing
+        KeysHint: bool
         /// Fetches the next page, from the same mirror
         NextPage: unit -> unit
     }
@@ -318,7 +331,13 @@ type BeatmapBrowserPage() =
         | "artist" -> "artist"
         | _ -> "submitted_date"
 
-    let search_url (kind: BeatmapSearchKind) (query: string) (page: int) : string =
+    let search_url (use_keys_hint: bool) (kind: BeatmapSearchKind) (query: string) (page: int) : string =
+        let query =
+            if use_keys_hint then
+                (query + BeatmapFilters.keys_query ()).Trim()
+            else
+                query
+
         match kind with
         | BeatmapSearchKind.Exact ->
             sprintf
@@ -364,6 +383,13 @@ type BeatmapBrowserPage() =
     /// download queue's handler never re-enters the search itself
     let mutable continue_from: BeatmapSearch option = None
 
+    /// A search to repeat without its `keys=` hint, for a mirror that doesn't understand it
+    let mutable keys_retry: BeatmapSearch option = None
+
+    /// How many pages of results the current search has pulled in, and the hint it was asked with
+    let mutable pages_loaded = 0
+    let mutable last_keys_hint = ""
+
     let json_downloader =
         { new Async.CancelQueue<BeatmapSearch, MinoBeatmapSearch option * BeatmapSearch>() with
             override this.Process(request: BeatmapSearch) =
@@ -385,49 +411,59 @@ type BeatmapBrowserPage() =
             override this.Handle((data: MinoBeatmapSearch option, request: BeatmapSearch)) =
                 match data with
                 | Some search_results when search_results.Length > 0 ->
-                    let mutable new_matches = 0
-
                     for mapset in search_results do
                         if BeatmapFilters.mania mapset |> Array.isEmpty |> not then
-                            if BeatmapFilters.matches mapset then
-                                new_matches <- new_matches + 1
-
                             loaded.Add mapset
 
+                    pages_loaded <- pages_loaded + 1
                     rebuild ()
 
                     if search_results.Length >= 50 then
-                        // with a filter on, a page can easily contain nothing that matches - rather than
-                        // end the list early, keep asking for pages until something turns up
-                        if new_matches = 0 && BeatmapFilters.active_count () > 0 && request.Page < 20 then
-                            continue_from <- Some request
-                        else
-                            when_at_bottom <- Some request.NextPage
+                        let matching = loaded |> Seq.filter BeatmapFilters.matches |> Seq.length
+
+                        // a filter can leave a page of 50 with only a few matches, so ask for a few more
+                        // pages up front rather than showing a list that is 4 entries long
+                        let needs_more =
+                            BeatmapFilters.active_count () > 0 && matching < 30 && pages_loaded < 6
+
+                        if needs_more then continue_from <- Some request
+                        else when_at_bottom <- Some request.NextPage
 
                     loading <- false
                 | _ ->
+                    if request.KeysHint && request.Page = 0 then
+                        // that mirror doesn't understand `keys=`, so ask again without it and let the
+                        // results be filtered here instead
+                        keys_retry <- Some request
                     // catboy needs every word in full, so a half-typed word finds nothing there
                     // rather than show 'no results', ask the fuzzy mirror once before giving up
-                    if request.Kind = BeatmapSearchKind.Exact && request.Page = 0 && request.Query.Trim() <> "" then
+                    elif request.Kind = BeatmapSearchKind.Exact && request.Page = 0 && request.Query.Trim() <> "" then
                         unanswered_query <- Some request.Query
                     else
                         loading <- false
         }
 
-    let rec search (kind: BeatmapSearchKind) (query: string) (page: int) : unit =
+    let rec search_with (kind: BeatmapSearchKind) (query: string) (page: int) (use_keys_hint: bool) : unit =
         loading <- true
         when_at_bottom <- None
 
         json_downloader.Request(
-            { Url = search_url kind query page
+            { Url = search_url use_keys_hint kind query page
               Query = query
               Page = page
               Kind = kind
-              NextPage = (fun () -> search kind query (page + 1)) }
+              KeysHint = use_keys_hint
+              NextPage = (fun () -> search_with kind query (page + 1) use_keys_hint) }
         )
+
+    let search (kind: BeatmapSearchKind) (query: string) (page: int) : unit =
+        search_with kind query page true
 
     let begin_search (query: string) : unit =
         unanswered_query <- None
+        keys_retry <- None
+        pages_loaded <- 0
+        last_keys_hint <- BeatmapFilters.keys_query ()
         loaded.Clear()
         rebuild ()
         search BeatmapSearchKind.Exact query 0
@@ -541,7 +577,16 @@ type BeatmapBrowserPage() =
             BeatmapFilters.detach ()
         )
 
-        BeatmapFilters.attach(fun () -> GameThread.defer rebuild)
+        BeatmapFilters.attach(fun () ->
+            GameThread.defer(fun () ->
+                // the keymode is the one filter the mirror can also apply, so changing it means
+                // asking again; the others only narrow what has already been loaded
+                if BeatmapFilters.keys_query () <> last_keys_hint then
+                    begin_search search_text.Value
+                else
+                    rebuild ()
+            )
+        )
         base.Init(parent)
 
     override this.Footer() : Widget =
@@ -555,6 +600,16 @@ type BeatmapBrowserPage() =
 
     override this.Update(elapsed_ms: float, moved: bool) : unit =
         json_downloader.Join()
+
+        match keys_retry with
+        | Some request ->
+            keys_retry <- None
+            Logging.Debug "Mino search didn't accept a keys= hint, searching without it"
+            loaded.Clear()
+            pages_loaded <- 0
+            rebuild ()
+            search_with request.Kind request.Query 0 false
+        | None -> ()
 
         match unanswered_query with
         | Some query ->

@@ -163,7 +163,7 @@ type private SkillsetDisplay() =
         // ------------------------------------------------ skillset bars
         let bars = bounds.ShrinkT(160.0f).ShrinkB(60.0f)
 
-        if skills.Length > 0 then
+        if skills.Length > 0 && bars.Height > 20.0f then
             let row_height = min 46.0f (bars.Height / float32 skills.Length)
             let top = skills |> Array.fold(fun best (_, value) -> max best value) 25.0f
 
@@ -201,14 +201,16 @@ type SkillsetsPage() =
     let display = SkillsetDisplay()
 
     override this.Content() : Widget =
+        // the focusable button is listed first on purpose: a page whose content nothing ever focuses
+        // closes itself immediately, which is what stopped this page from opening at all
         NavigationContainer
             .Column()
             .WrapNavigation(false)
             .Position(Position.Shrink(PAGE_MARGIN_X, PAGE_MARGIN_Y))
             .With(
-                display.Position(Position.ShrinkB(AngledButton.HEIGHT + Style.PADDING)),
                 PageButton(%"menu.back", Menu.Back)
-                    .Position(Position.SliceB(AngledButton.HEIGHT).SlicePercentL(0.3f))
+                    .Position(Position.SliceB(AngledButton.HEIGHT).SlicePercentL(0.3f)),
+                display.Position(Position.ShrinkB(AngledButton.HEIGHT + Style.PADDING))
             )
 
     override this.Title = sprintf "%s %s" Icons.LIST (%"levelselect.skillsets")

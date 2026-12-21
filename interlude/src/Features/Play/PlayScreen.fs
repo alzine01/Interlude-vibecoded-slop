@@ -272,7 +272,12 @@ type PlayScreen =
                     this.State.Scoring.Update(liveplay_position)
                     liveplay_position <- max liveplay_position chart_time
 
-                    assists.Update now
+                    // chart time runs `rate` times faster than real time, so this is how much chart
+                    // time the frame about to be drawn covers
+                    let lookahead =
+                        float32 (elapsed_ms * float SelectedChart.rate.Value) * 1.0f<ms>
+
+                    assists.Update(now, lookahead)
 
                     if options.EnablePacemakerFailMidway.Value && pacemaker_state.IsFailedMidway(scoring) then
                         fail_midway this
