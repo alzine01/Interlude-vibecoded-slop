@@ -40,6 +40,12 @@ type MinoBeatmapSet =
         genre: JSON option
         [<Json.Optional>]
         language: JSON option
+        /// osu!'s own genre/language ids, which the API sends alongside the names (or instead of
+        /// them). Kept as raw JSON for the same reason as the names above.
+        [<Json.Optional>]
+        genre_id: JSON option
+        [<Json.Optional>]
+        language_id: JSON option
         [<Json.Optional>]
         rating: JSON option
         [<Json.Optional>]
@@ -68,6 +74,9 @@ module MinoField =
             | true, parsed -> Some parsed
             | _ -> None
         | _ -> None
+
+    /// osu!'s numeric ids for genre and language, when the mirror sends them
+    let identifier (value: JSON option) : int option = number value |> Option.map int
 
     /// Falls back through whichever length the mirror actually gave us
     let length (beatmap: MinoBeatmap) : float option =

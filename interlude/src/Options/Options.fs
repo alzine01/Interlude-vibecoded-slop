@@ -187,8 +187,6 @@ type GameOptions =
         DanCalcEnabled: Setting<bool>
         DanCalcDebug: Setting<bool>
 
-        AssistTick: Setting<bool>
-        AssistTickSound: Setting<string>
         AssistClaps: Setting<bool>
         AssistClapSound: Setting<string>
         AssistMetronome: Setting<bool>
@@ -274,8 +272,6 @@ type GameOptions =
             DanCalcEnabled = Setting.simple true
             DanCalcDebug = Setting.simple false
 
-            AssistTick = Setting.simple false
-            AssistTickSound = Setting.simple "click"
             AssistClaps = Setting.simple false
             AssistClapSound = Setting.simple "etterna"
             AssistMetronome = Setting.simple false

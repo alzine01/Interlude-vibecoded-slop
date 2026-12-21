@@ -9,8 +9,8 @@ open Prelude
 open Interlude.Options
 open Interlude.UI
 
-/// The sounds the assists make. They are synthesised so the game doesn't have to ship any files, and
-/// so a tick can be as short as 12ms without a loading time.
+/// The sounds the assists make. Etterna's own clap sample is shipped with the game, and the
+/// alternatives are synthesised so a sound can be as short as 20ms without a loading time.
 module AssistSound =
 
     let private SAMPLE_RATE = 44100.0
@@ -116,11 +116,6 @@ module AssistSound =
 
     let private render (kind: string) (style: string) : float32 array =
         match kind, style with
-        // hitting a note - a short wooden knock rather than a beep, because this one plays thousands
-        // of times in a chart
-        | "tick", "wood" -> tone 11 950.0 620.0 30.0 9.0 0.4 0.25 2.0 |> normalise 0.55f
-        | "tick", "beep" -> tone 12 1250.0 1150.0 42.0 18.0 1.5 0.0 1.0 |> normalise 0.5f
-        | "tick", _ -> tone 13 2100.0 1500.0 24.0 7.0 0.3 0.35 1.5 |> normalise 0.55f
         // clap - on every note's time, so it's the rhythm aid rather than feedback
         | "clap", "snap" -> tone 21 3200.0 2100.0 22.0 6.0 0.2 0.5 1.2 |> normalise 0.5f
         | "clap", "tone" -> tone 22 1350.0 1250.0 34.0 12.0 1.0 0.1 1.0 |> normalise 0.5f
@@ -169,8 +164,8 @@ module AssistSound =
     let preload () : unit =
         etterna_effect.Value |> ignore
 
-        for kind in [ "tick"; "clap"; "metronome" ] do
-            for style in [ "click"; "click2"; "wood"; "beep"; "clap"; "clap2"; "snap"; "tone" ] do
+        for kind in [ "clap"; "metronome" ] do
+            for style in [ "click2"; "wood"; "beep"; "clap2"; "snap"; "tone" ] do
                 sound kind style |> ignore
 
     let play (kind: string) (style: string) (volume: float) : unit =
@@ -182,9 +177,6 @@ module AssistSound =
     let max_per_frame = MAX_SOUNDS_PER_FRAME
 
     /// The choices offered in the assists page
-    let tick_styles: (string * string) array =
-        [| "click", "Click"; "wood", "Wood"; "beep", "Beep" |]
-
     let clap_styles: (string * string) array =
         [| "etterna", "Etterna"; "clap2", "Clap"; "snap", "Snap"; "tone", "Tone" |]
 
@@ -307,11 +299,6 @@ type Assists(chart: Charts.Chart) =
             beat_cursor <- beat_position.Value
             last_time <- chart_time
 
-    /// Call when a note is hit
-    member this.NoteHit() : unit =
-        if options.AssistTick.Value then
-            AssistSound.play "tick" options.AssistTickSound.Value LEVEL
-
 /// The toggles and sound choices for the assists, opened from the mods menu like pacemaker
 type AssistsOptionsPage() =
     inherit Page()
@@ -319,30 +306,22 @@ type AssistsOptionsPage() =
     override this.Content() : Widget =
         page_container()
             .With(
-                PageSetting(%"gameplay.assists.tick", Checkbox options.AssistTick)
-                    .Help(Help.Info("gameplay.assists.tick"))
-                    .Pos(0),
-                PageSetting(
-                    %"gameplay.assists.tick_sound",
-                    SelectDropdown(AssistSound.tick_styles, options.AssistTickSound)
-                )
-                    .Pos(2),
                 PageSetting(%"gameplay.assists.claps", Checkbox options.AssistClaps)
                     .Help(Help.Info("gameplay.assists.claps"))
-                    .Pos(5),
+                    .Pos(1),
                 PageSetting(
                     %"gameplay.assists.clap_sound",
                     SelectDropdown(AssistSound.clap_styles, options.AssistClapSound)
                 )
-                    .Pos(7),
+                    .Pos(3),
                 PageSetting(%"gameplay.assists.metronome", Checkbox options.AssistMetronome)
                     .Help(Help.Info("gameplay.assists.metronome"))
-                    .Pos(10),
+                    .Pos(6),
                 PageSetting(
                     %"gameplay.assists.metronome_sound",
                     SelectDropdown(AssistSound.metronome_styles, options.AssistMetronomeSound)
                 )
-                    .Pos(12)
+                    .Pos(8)
             )
 
     override this.Title = sprintf "%s %s" Icons.ACTIVITY (%"gameplay.assists")
