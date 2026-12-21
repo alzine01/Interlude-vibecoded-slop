@@ -277,9 +277,9 @@ type GameOptions =
             AssistTick = Setting.simple false
             AssistTickSound = Setting.simple "click"
             AssistClaps = Setting.simple false
-            AssistClapSound = Setting.simple "clap"
+            AssistClapSound = Setting.simple "etterna"
             AssistMetronome = Setting.simple false
-            AssistMetronomeSound = Setting.simple "click"
+            AssistMetronomeSound = Setting.simple "etterna"
 
             OsuMount = Setting.simple None
             QuaverMount = Setting.simple None
@@ -411,6 +411,14 @@ module Options =
     let init () : unit =
         options <- load_important_json_file "Options" (Path.Combine(get_game_folder "Data", "options.json")) true
         options <- { options with Hotkeys = Hotkeys.init options.Hotkeys }
+
+        // the assists now sound like Etterna out of the box - move anyone still on the old default
+        // over to it once, so the change is audible without digging through the menu
+        if options.AssistClapSound.Value = "clap" then
+            options.AssistClapSound.Value <- "etterna"
+
+        if options.AssistMetronomeSound.Value = "click" then
+            options.AssistMetronomeSound.Value <- "etterna"
 
         let detect_locales () =
             let locale_dir_path =

@@ -30,6 +30,7 @@
     <EmbeddedResource Include="Resources\CrashSplashes.txt" />
     <EmbeddedResource Include="Resources\MenuSplashes.txt" />
     <EmbeddedResource Include="Resources\default.zip" />
+    <EmbeddedResource Include="Resources\Sounds\EtternaAssistClap.ogg" />
     <Content Include="Resources\DanCalc\msd.exe">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>DanCalc\msd.exe</Link>

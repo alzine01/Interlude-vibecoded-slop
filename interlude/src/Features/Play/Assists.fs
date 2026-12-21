@@ -135,24 +135,42 @@ module AssistSound =
 
     let private loaded = System.Collections.Generic.Dictionary<string, SoundEffect>()
 
+    /// Etterna's own assist sound, which it uses for both the clap and the metronome. Shipped with
+    /// the game and loaded from the assembly so choosing 'Etterna' sounds exactly the same here.
+    let private etterna_effect =
+        lazy
+            (try
+                use stream = Interlude.Resources.EmbeddedResource.GetStream "Sounds.EtternaAssistClap.ogg"
+                let effect = SoundEffect.FromStream("Etterna assist clap", stream)
+                Interlude.Content.Sounds.add "assist.etterna" effect
+                Some effect
+             with err ->
+                 Logging.Error "Couldn't load Etterna's assist sound: %O" err
+                 None)
+
     let private sound (kind: string) (style: string) : SoundEffect option =
         let key = kind + "/" + style
 
-        match loaded.TryGetValue key with
-        | true, effect -> Some effect
-        | _ ->
-            try
-                let effect = SoundEffect.FromStream(key, new MemoryStream(wav (render kind style)))
-                loaded.[key] <- effect
-                Some effect
-            with err ->
-                Logging.Error "Couldn't make the '%s' assist sound: %O" key err
-                None
+        if style = "etterna" then
+            etterna_effect.Value
+        else
+            match loaded.TryGetValue key with
+            | true, effect -> Some effect
+            | _ ->
+                try
+                    let effect = SoundEffect.FromStream(key, new MemoryStream(wav (render kind style)))
+                    loaded.[key] <- effect
+                    Some effect
+                with err ->
+                    Logging.Error "Couldn't make the '%s' assist sound: %O" key err
+                    None
 
     /// Builds every sound up front so the first note of a chart doesn't hitch
     let preload () : unit =
+        etterna_effect.Value |> ignore
+
         for kind in [ "tick"; "clap"; "metronome" ] do
-            for style in [ "click"; "wood"; "beep"; "clap"; "snap"; "tone" ] do
+            for style in [ "click"; "click2"; "wood"; "beep"; "clap"; "clap2"; "snap"; "tone" ] do
                 sound kind style |> ignore
 
     let play (kind: string) (style: string) (volume: float) : unit =
@@ -168,10 +186,10 @@ module AssistSound =
         [| "click", "Click"; "wood", "Wood"; "beep", "Beep" |]
 
     let clap_styles: (string * string) array =
-        [| "clap", "Clap"; "snap", "Snap"; "tone", "Tone" |]
+        [| "etterna", "Etterna"; "clap2", "Clap"; "snap", "Snap"; "tone", "Tone" |]
 
     let metronome_styles: (string * string) array =
-        [| "click", "Click"; "wood", "Wood"; "beep", "Beep" |]
+        [| "etterna", "Etterna"; "click2", "Click"; "wood", "Wood"; "beep", "Beep" |]
 
 /// Plays the enabled assists along with a chart. Times are in chart units, which is what
 /// `Song.Time` counts in, so notes and beats can be compared to it directly.

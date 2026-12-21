@@ -121,79 +121,137 @@ type private SkillsetDisplay() =
         base.Init(parent)
 
     override this.Draw() : unit =
-        let bounds = this.Bounds.Shrink(PAGE_MARGIN_X, PAGE_MARGIN_Y).SliceL(PAGE_ITEM_WIDTH)
+        // the page sits on top of the level select, so it brings its own surface
+        Render.rect this.Bounds (Colors.shadow_2.O4a 205)
 
-        // ------------------------------------------------ headline
-        Text.fill_b(
-            Style.font,
-            title,
-            bounds.SliceT(40.0f),
-            Colors.text,
-            Alignment.LEFT
-        )
+        let panel = this.Bounds.Shrink(PAGE_MARGIN_X - 30.0f, PAGE_MARGIN_Y - 40.0f)
+        Render.rect (panel.Expand(2.0f)) (Colors.white.O1)
+        Render.rect panel (Colors.shadow_1.O4a 235)
+        Render.rect (panel.SliceT(3.0f)) (Difficulty.color sr)
 
-        Text.fill_b(Style.font, artist, bounds.SliceT(70.0f).ShrinkT(40.0f), Colors.text_subheading, Alignment.LEFT)
+        let content = panel.Shrink(34.0f, 26.0f).ShrinkB(74.0f)
+        let left = content.Left
+        let width = content.Width
+        let top = content.Top
 
-        let numbers = bounds.SliceT(150.0f).ShrinkT(80.0f)
-        let column = numbers.Width / 3.0f
+        let row (y: float32) (height: float32) : Rect = Rect.FromSize(left, top + y, width, height)
 
-        let msd_text =
-            match msd with
-            | Some value -> sprintf "MSD %.2f" value
-            | None -> "MSD --"
+        // ------------------------------------------------ chart name and details
+        Text.fill_b(Style.font, title, (row 0.0f 54.0f).SlicePercentL(0.62f), Colors.text, Alignment.LEFT)
 
         Text.fill_b(
             Style.font,
-            sprintf "%s %.2f" Icons.STAR sr,
-            numbers.SliceL(column),
-            (Colors.white, Difficulty.color sr),
-            Alignment.LEFT
-        )
-
-        Text.fill_b(Style.font, msd_text, numbers.SliceL(column * 2.0f).ShrinkL(column), Colors.text, Alignment.CENTER)
-
-        Text.fill_b(
-            Style.font,
-            dan_label,
-            numbers.SliceR(column),
-            (dan_accent, Colors.shadow_2),
+            subtitle,
+            row 0.0f 54.0f,
+            Colors.text_greyout,
             Alignment.RIGHT
         )
 
-        // ------------------------------------------------ skillset bars
-        let bars = bounds.ShrinkT(160.0f).ShrinkB(60.0f)
+        Text.fill_b(
+            Style.font,
+            artist,
+            row 54.0f 30.0f,
+            Colors.text_subheading,
+            Alignment.LEFT
+        )
 
-        if skills.Length > 0 && bars.Height > 20.0f then
-            let row_height = min 46.0f (bars.Height / float32 skills.Length)
-            let top = skills |> Array.fold(fun best (_, value) -> max best value) 25.0f
+        Render.rect (row 96.0f 2.0f) (Colors.white.O1)
+
+        // ------------------------------------------------ the three headline numbers
+        let column_width = width / 3.0f
+        let headline = 118.0f
+
+        let number (index: int) (value: string) (caption: string) (value_color: System.Drawing.Color) (background: System.Drawing.Color) : unit =
+            let column = Rect.FromSize(left + float32 index * column_width, top + headline, column_width, 84.0f)
+            Text.fill_b(Style.font, value, column, (value_color, background), Alignment.CENTER)
+
+            Text.fill_b(
+                Style.font,
+                caption,
+                Rect.FromSize(column.Left, top + headline + 88.0f, column_width, 22.0f),
+                Colors.text_greyout,
+                Alignment.CENTER
+            )
+
+        number
+            0
+            (sprintf "%s %.2f" Icons.STAR sr)
+            (%"levelselect.skillsets.star")
+            Colors.white
+            (Difficulty.color sr)
+
+        let msd_text =
+            match msd with
+            | Some value -> sprintf "%.2f" value
+            | None -> "--"
+
+        number 1 msd_text (%"levelselect.skillsets.msd") Colors.white (Colors.shadow_2)
+
+        number 2 dan_label (%"levelselect.skillsets.dan") dan_accent Colors.shadow_2
+
+        Render.rect (row (headline + 118.0f) 2.0f) (Colors.white.O1)
+
+        // ------------------------------------------------ skillset bars
+        let bars_top = top + headline + 134.0f
+        let bars_bottom = content.Bottom - 44.0f
+        let bars_height = bars_bottom - bars_top
+
+        if skills.Length > 0 && bars_height > 40.0f then
+            let row_height = min 64.0f (bars_height / float32 skills.Length)
+            let strongest = skills |> Array.fold(fun best (_, value) -> max best value) 25.0f
+            let label_height = min 34.0f (row_height * 0.72f)
+            let bar_height = min 22.0f (row_height * 0.36f)
 
             for i in 0 .. skills.Length - 1 do
                 let name, value = skills.[i]
-                let row = Rect.FromSize(bars.Left, bars.Top + float32 i * row_height, bars.Width, row_height)
-                let label = row.ShrinkY(row_height * 0.25f)
+                let row_top = bars_top + float32 i * row_height
+                let text_y = row_top + row_height * 0.5f - label_height * 0.5f
 
-                Text.fill_b(Style.font, name, label.SliceL(200.0f), Colors.text_subheading, Alignment.LEFT)
+                Text.fill_b(
+                    Style.font,
+                    name,
+                    Rect.FromSize(left, text_y, 250.0f, label_height),
+                    Colors.text_subheading,
+                    Alignment.LEFT
+                )
 
-                let bar = label.ShrinkL(210.0f).ShrinkR(90.0f).ShrinkY(row_height * 0.2f)
-                Render.rect bar (Colors.shadow_2.O2)
+                let track =
+                    Rect.FromSize(
+                        left + 260.0f,
+                        row_top + row_height * 0.5f - bar_height * 0.5f,
+                        max 120.0f (width - 400.0f),
+                        bar_height
+                    )
 
-                Render.rect (bar.SliceL(bar.Width * min 1.0f (value / top))) (Difficulty.color value)
+                Render.rect track (Colors.white.O1)
+
+                let filled = track.SliceL(track.Width * min 1.0f (value / strongest))
+                Render.rect filled (Difficulty.color value)
 
                 Text.fill_b(
                     Style.font,
                     sprintf "%.2f" value,
-                    label.SliceR(80.0f),
+                    Rect.FromSize(track.Right + 16.0f, text_y, 120.0f, label_height),
                     (Colors.white, Difficulty.color value),
                     Alignment.RIGHT
                 )
         elif note <> "" then
-            Text.fill_b(Style.font, note, bars.SliceT(40.0f), Colors.text_greyout, Alignment.LEFT)
+            Text.fill_b(
+                Style.font,
+                note,
+                Rect.FromSize(left, bars_top, width, 34.0f),
+                Colors.text_greyout,
+                Alignment.LEFT
+            )
 
-        // ------------------------------------------------ footer
-        Text.fill_b(Style.font, subtitle, bounds.SliceB(30.0f), Colors.text_greyout, Alignment.LEFT)
-
-        if skills.Length > 0 && note <> "" then
-            Text.fill_b(Style.font, note, bounds.SliceB(30.0f), Colors.text_greyout, Alignment.RIGHT)
+        // ------------------------------------------------ text at the bottom
+        Text.fill_b(
+            Style.font,
+            note,
+            Rect.FromSize(left, content.Bottom - 32.0f, width, 30.0f),
+            Colors.text_greyout,
+            Alignment.RIGHT
+        )
 
 type SkillsetsPage() =
     inherit Page()
@@ -201,16 +259,16 @@ type SkillsetsPage() =
     let display = SkillsetDisplay()
 
     override this.Content() : Widget =
-        // the focusable button is listed first on purpose: a page whose content nothing ever focuses
-        // closes itself immediately, which is what stopped this page from opening at all
+        // an invisible focusable element is listed first on purpose: a page whose content nothing
+        // ever focuses closes itself immediately, which is what stopped this page from opening at all.
+        // Going back is the page's own footer button, which draws on top of the display.
         NavigationContainer
             .Column()
             .WrapNavigation(false)
-            .Position(Position.Shrink(PAGE_MARGIN_X, PAGE_MARGIN_Y))
+            .Position(Position.DEFAULT)
             .With(
-                PageButton(%"menu.back", Menu.Back)
-                    .Position(Position.SliceB(AngledButton.HEIGHT).SlicePercentL(0.3f)),
-                display.Position(Position.ShrinkB(AngledButton.HEIGHT + Style.PADDING))
+                Dummy(NodeType.Leaf).Position(Position.DEFAULT),
+                display.Position(Position.DEFAULT)
             )
 
     override this.Title = sprintf "%s %s" Icons.LIST (%"levelselect.skillsets")

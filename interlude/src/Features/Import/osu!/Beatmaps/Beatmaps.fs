@@ -424,7 +424,7 @@ type BeatmapBrowserPage() =
                         // a filter can leave a page of 50 with only a few matches, so ask for a few more
                         // pages up front rather than showing a list that is 4 entries long
                         let needs_more =
-                            BeatmapFilters.active_count () > 0 && matching < 30 && pages_loaded < 6
+                            BeatmapFilters.active_count () > 0 && matching < 30 && pages_loaded < 8
 
                         if needs_more then continue_from <- Some request
                         else when_at_bottom <- Some request.NextPage
@@ -620,7 +620,10 @@ type BeatmapBrowserPage() =
         match continue_from with
         | Some request ->
             continue_from <- None
-            search request.Kind request.Query (request.Page + 1)
+
+            // the request remembers whether it carried a `keys=` hint - re-adding it here after a
+            // mirror rejected it would throw the next page away and start the search over
+            search_with request.Kind request.Query (request.Page + 1) request.KeysHint
         | None -> ()
 
         base.Update(elapsed_ms, moved)
