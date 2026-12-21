@@ -317,13 +317,6 @@ module BeatmapFilters =
                 language.Value
             ]
 
-    /// Filters the mirror can't apply itself, so they have to be matched here against whatever pages
-    /// have been read - the more of these are set, the deeper a search has to read
-    let client_only_count () : int =
-        [ stars.Value; bpm.Value; length.Value; genre.Value; language.Value ]
-        |> List.filter(fun value -> value <> ANY)
-        |> List.length
-
     /// How many filters are set, for the badge on the Filters button
     let active_count () : int =
         [
@@ -586,12 +579,12 @@ type BeatmapBrowserPage() =
                     rebuild ()
 
                     let matching = loaded |> Seq.filter BeatmapFilters.matches |> Seq.length
-                    let client_only = BeatmapFilters.client_only_count ()
 
-                    // A filter can leave a page of 50 with only a handful of matches, so keep asking for
-                    // pages rather than showing a list that is 1 entry long. Filters the mirror can't
-                    // apply itself need a search that reads a lot deeper before it stops.
-                    let target = if client_only > 0 then 60 else 30
+                    // A filtered search is carried out here, not by the mirror - neither catboy nor
+                    // osu.direct actually applies genre, language, length, bpm or even the `keys=`
+                    // token. So it has to read page after page until it has found a list worth
+                    // scrolling, rather than showing the 1-2 matches that happened to be on page one.
+                    let target = 60
 
                     if BeatmapFilters.active_count () > 0 && matching < target && pages_loaded < page_cap then
                         continue_from <- Some request
@@ -651,11 +644,8 @@ type BeatmapBrowserPage() =
         last_request <- None
         last_shown <- [||]
 
-        // filters the mirror can't apply need far more pages read before the list is worth looking at
-        page_cap <-
-            if BeatmapFilters.client_only_count () > 0 then 24
-            elif BeatmapFilters.active_count () > 0 then 12
-            else 8
+        // filtering happens on this side, so any filter at all means a much deeper scan
+        page_cap <- if BeatmapFilters.active_count () > 0 then 24 else 8
 
         loaded.Clear()
         rebuild ()
