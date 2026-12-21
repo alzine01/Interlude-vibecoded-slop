@@ -80,6 +80,15 @@ module AssistSound =
 
         samples
 
+    /// Scales so the loudest sample hits the given level, which keeps the assists from being deafening
+    let private normalise (peak: float32) (samples: float32 array) : float32 array =
+        let loudest = samples |> Array.fold (fun best s -> max best (abs s)) 0.0f
+
+        if loudest <= 0.0f then
+            samples
+        else
+            samples |> Array.map (fun s -> s * peak / loudest)
+
     /// 16-bit mono PCM - the smallest thing BASS will always read back
     let private wav (samples: float32 array) : byte array =
         use stream = new MemoryStream()
