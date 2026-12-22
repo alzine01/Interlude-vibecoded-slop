@@ -8,6 +8,12 @@ name: Dan calculator benchmark
 
 on:
   workflow_dispatch:
+  # A workflow only exists for workflow_dispatch once it is on the default branch,
+  # so on a feature branch it is started by touching its own files instead
+  push:
+    paths:
+      - 'tools/dan-bench/**'
+      - '.github/workflows/dan-bench.yml'
 
 jobs:
   bench:
