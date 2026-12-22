@@ -18,7 +18,8 @@ open Interlude.UI
 
 /// Rates every chart in the library at 1.00x and writes what the dan calculator measured, next to the
 /// dan its difficulty name claims, so the ruler tables can be fitted against real labels instead of
-/// guesses. One row per chart in Data/dan_calibration.tsv, written on a background thread.
+/// guesses. One row per chart in Data/dan_calibration.tsv, plus a short per-dan summary in
+/// Data/dan_calibration_summary.txt that is small enough to read at a glance.
 module DanCalibration =
 
     let private greek =
@@ -69,11 +70,42 @@ module DanCalibration =
     let is_running () : bool = running.Value
 
     let private file_path () : string = Path.Combine(get_game_folder "Data", "dan_calibration.tsv")
+    let private summary_path () : string = Path.Combine(get_game_folder "Data", "dan_calibration_summary.txt")
 
     let private clean (text: string) : string =
         text.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ')
 
     let private num (x: float) : string = x.ToString("0.####", CultureInfo.InvariantCulture)
+
+    let private median (values: float array) : float =
+        if values.Length = 0 then
+            nan
+        else
+            let sorted = Array.sort values
+            let mid = sorted.Length / 2
+
+            if sorted.Length % 2 = 0 then
+                0.5 * (sorted.[mid - 1] + sorted.[mid])
+            else
+                sorted.[mid]
+
+    /// Least squares y = a + b*x, returned with the residual so a bad fit is obvious
+    let private fit (points: (float * float) array) : float * float * float =
+        if points.Length < 5 then
+            nan, nan, nan
+        else
+            let xbar = points |> Array.averageBy fst
+            let ybar = points |> Array.averageBy snd
+            let sxx = points |> Array.sumBy (fun (x, _) -> (x - xbar) ** 2.0)
+            let sxy = points |> Array.sumBy (fun (x, y) -> (x - xbar) * (y - ybar))
+
+            if sxx <= 0.0 then
+                nan, nan, nan
+            else
+                let b = sxy / sxx
+                let a = ybar - b * xbar
+                let rms = sqrt (points |> Array.averageBy (fun (x, y) -> (y - (a + b * x)) ** 2.0))
+                a, b, rms
 
     let private od_of (meta: ChartMeta) : float =
         meta.Origins
@@ -82,16 +114,92 @@ module DanCalibration =
             | _ -> None)
         |> Option.defaultValue Adapter.DEFAULT_OD
 
+    /// Per-official-dan medians plus linear fits of dan against each measurement, restricted to the
+    /// 4K rice charts the ISOR tables are made for
+    let private write_summary
+        (path: string)
+        (seen: int, written: int, labelled: int)
+        (rows: (float * float * float * float * float) array)
+        : string array =
+        let lines = ResizeArray<string>()
+
+        let add (line: string) = lines.Add line
+
+        add "Interlude dan calibration summary"
+        add ""
+        add (sprintf "%i charts scanned, %i rated, %i with an official dan in the difficulty name" seen written labelled)
+        add (sprintf "%i of those are 4K rice (no holds, MSD available) - the fits below use only those" rows.Length)
+        add ""
+        add "dan    n  | median msd | median sr | median choke | median dp (ours)"
+
+        for dan, group in rows |> Array.groupBy (fun (dan, _, _, _, _) -> dan) |> Array.sortBy fst do
+            let column (pick: float * float * float * float * float -> float) =
+                group |> Array.map pick |> median
+
+            add (
+                sprintf
+                    "%4.2f %4i | %10.2f | %9.2f | %12.1f | %6.2f"
+                    dan
+                    group.Length
+                    (column (fun (_, _, _, msd, _) -> msd))
+                    (column (fun (_, sr, _, _, _) -> sr))
+                    (column (fun (_, _, choke, _, _) -> choke))
+                    (column (fun (_, _, _, _, dp) -> dp))
+            )
+
+        add ""
+
+        let report (name: string, pick: float * float * float * float * float -> float) =
+            let points = rows |> Array.map (fun (dan, sr, choke, msd, dp) -> (pick (dan, sr, choke, msd, dp), dan))
+            let a, b, rms = fit points
+            add (sprintf "dan = %7.3f + %7.4f * %-5s  (rms %.2f dan, %i points)" a b name rms rows.Length)
+
+            if not (Double.IsNaN b) && b <> 0.0 then
+                let ladder (dan: float) = (dan - a) / b
+
+                add (
+                    sprintf
+                        "  -> that ladder says: dan 12 = %s, 14 = %s, 15 = %s, 16 = %s, 18 = %s"
+                        (num (ladder 12.0))
+                        (num (ladder 14.0))
+                        (num (ladder 15.0))
+                        (num (ladder 16.0))
+                        (num (ladder 18.0))
+                )
+
+        add ""
+        add "fits of official dan against each measurement (lower rms = better single-number predictor):"
+        report ("msd", fun (_, _, _, msd, _) -> msd)
+        report ("sr", fun (_, sr, _, _, _) -> sr)
+        report ("choke", fun (_, _, choke, _, _) -> choke)
+        add ""
+
+        if rows.Length > 0 then
+            let bias = rows |> Array.map (fun (dan, _, _, _, dp) -> dp - dan)
+
+            add (
+                sprintf
+                    "our dp minus official dan: mean %+.2f, median %+.2f dan"
+                    (Array.average bias)
+                    (median bias)
+            )
+
+        let result = lines.ToArray()
+        File.WriteAllLines(path, result)
+        result
+
     let private scan () : unit =
         let rate = 1.0f<rate>
         let metas = Content.Charts.Entries |> Seq.toArray
         let path = file_path ()
-
-        Logging.Info "Dan calibration: %i charts in library" metas.Length
+        let summary = summary_path ()
         let mutable seen = 0
         let mutable written = 0
         let mutable labelled = 0
         let mutable skipped = 0
+        let fit_rows = ResizeArray<float * float * float * float * float>()
+
+        Logging.Info "Dan calibration: %i charts in library" metas.Length
 
         let writer = new StreamWriter(path, false, UTF8Encoding false)
         writer.AutoFlush <- true
@@ -128,39 +236,46 @@ module DanCalibration =
                             | Some d ->
                                 let fields: string array =
                                     [|
-                                            meta.Hash
-                                            clean meta.Title
-                                            clean meta.DifficultyName
-                                            string meta.Keys
-                                            string meta.BPM
-                                            string note_data.Notes.Length
-                                            num (float (chart.LastNote - chart.FirstNote) / 1000.0)
-                                            (match official with
-                                             | Some dan -> num dan
-                                             | None -> "")
-                                            Format.format result
-                                            num d.FinalDp
-                                            (if result.IsLn then "1" else "0")
-                                            num d.RawSr
-                                            num d.ChokeNps
-                                            num d.MsdOverall
-                                            num d.DpSr
-                                            num d.DpChoke
-                                            num d.DpMsd
-                                            num d.WSr
-                                            num d.WChoke
-                                            num d.WMsd
-                                            d.Family
-                                            d.SkKey
-                                            num d.JackDensity
-                                            num d.JumpRatio
-                                            num d.LnRatio
-                                            (if d.HasMsd then "1" else "0")
+                                        meta.Hash
+                                        clean meta.Title
+                                        clean meta.DifficultyName
+                                        string meta.Keys
+                                        string meta.BPM
+                                        string note_data.Notes.Length
+                                        num (float (chart.LastNote - chart.FirstNote) / 1000.0)
+                                        (match official with
+                                         | Some dan -> num dan
+                                         | None -> "")
+                                        Format.format result
+                                        num d.FinalDp
+                                        (if result.IsLn then "1" else "0")
+                                        num d.RawSr
+                                        num d.ChokeNps
+                                        num d.MsdOverall
+                                        num d.DpSr
+                                        num d.DpChoke
+                                        num d.DpMsd
+                                        num d.WSr
+                                        num d.WChoke
+                                        num d.WMsd
+                                        d.Family
+                                        d.SkKey
+                                        num d.JackDensity
+                                        num d.JumpRatio
+                                        num d.LnRatio
+                                        (if d.HasMsd then "1" else "0")
                                     |]
 
                                 writer.WriteLine(String.Join("\t", fields))
                                 written <- written + 1
-                                if official.IsSome then labelled <- labelled + 1
+
+                                match official with
+                                | Some dan ->
+                                    labelled <- labelled + 1
+
+                                    if meta.Keys = 4 && not result.IsLn && d.HasMsd then
+                                        fit_rows.Add((dan, d.RawSr, d.ChokeNps, d.MsdOverall, d.FinalDp))
+                                | None -> ()
                             | None -> skipped <- skipped + 1
                         | None -> skipped <- skipped + 1
                     | Error _ -> skipped <- skipped + 1
@@ -180,8 +295,13 @@ module DanCalibration =
             skipped
             path
 
+        let summary_lines = write_summary summary (seen, written, labelled) (fit_rows.ToArray())
+
+        for line in summary_lines do
+            Logging.Info "Dan calibration: %s" line
+
         GameThread.defer (fun () ->
-            Notifications.action_feedback(Icons.BAR_CHART, %"dancalc.calibration.finished", path))
+            Notifications.action_feedback(Icons.BAR_CHART, %"dancalc.calibration.finished", summary_path ()))
 
     let start () : unit =
         lock
