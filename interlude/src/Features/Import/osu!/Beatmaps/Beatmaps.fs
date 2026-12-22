@@ -445,8 +445,9 @@ type BeatmapBrowserPage() =
         (if statuses.Value.Contains(0) then "status=-2&status=-1&" else "")
         + (statuses.Value |> Seq.map(sprintf "status=%i") |> String.concat "&")
 
-    /// How many sets one request asks for. The mirror's own cap is 100 and pages are the slow part
-    let PAGE_SIZE = 100
+    /// How many sets one request asks for. The mirror happily serves 300+, and every page is a round
+    /// trip, so this is the main thing standing between a filtered search and the map it wants
+    let PAGE_SIZE = 300
 
     /// The mirrors' own names for the orderings they can do. Community rating is not one of them, so it
     /// is sorted here instead - over the results that have been loaded so far.
@@ -562,6 +563,9 @@ type BeatmapBrowserPage() =
     /// The orderings whose pages ran out during this scan, and how many it samples in all
     let mutable dead_orders: string list = []
     let mutable scan_order_count = 1
+    /// Consecutive pages that turned up nothing new, and the match count they left behind
+    let mutable barren_pages = 0
+    let mutable last_matching = 0
     let mutable last_request: BeatmapSearch option = None
 
     /// Milliseconds since the page opened, and when a filter change should be turned into a search
@@ -608,11 +612,21 @@ type BeatmapBrowserPage() =
 
                     let matching = loaded |> Seq.filter BeatmapFilters.matches |> Seq.length
 
+                    // a page that adds nothing at all is the signal that the filters are rare and the
+                    // rest of the cap is likely to be just as empty - three in a row is enough
+                    barren_pages <- if matching > last_matching then 0 else barren_pages + 1
+                    last_matching <- matching
+
                     // A filtered search is carried out here, not by the mirror - neither catboy nor
                     // osu.direct actually applies genre, language, length, bpm or even the `keys=`
                     // token. So it has to read page after page until it has found a list worth
                     // scrolling, rather than showing the 1-2 matches that happened to be on page one.
-                    if BeatmapFilters.active_count () > 0 && matching < match_target && pages_loaded < page_cap then
+                    if
+                        BeatmapFilters.active_count () > 0
+                        && matching < match_target
+                        && pages_loaded < page_cap
+                        && barren_pages < 3
+                    then
                         continue_from <- Some request
                     else
                         when_at_bottom <- Some request.NextPage
@@ -709,15 +723,18 @@ type BeatmapBrowserPage() =
         rate_limited <- false
         scan_exhausted <- false
         dead_orders <- []
+        barren_pages <- 0
+        last_matching <- 0
         pages_loaded <- 0
         last_hints <- BeatmapFilters.hint_query ()
         last_signature <- BeatmapFilters.signature ()
         last_request <- None
         last_shown <- [||]
 
-        // filtering happens on this side, so any filter at all means a much wider scan: 24 steps is
-        // six pages from each of the four orderings the scan samples, and 2400 sets in all
-        page_cap <- if BeatmapFilters.active_count () > 0 then 24 else 8
+        // filtering happens on this side, so any filter at all means a much wider scan: eight pages
+        // of 300 is 2400 sets, and four orderings means two pages from each. Unfiltered needs far
+        // less, because everything in it is worth showing
+        page_cap <- if BeatmapFilters.active_count () > 0 then 8 else 2
         match_target <- 60
 
         loaded.Clear()
@@ -736,6 +753,7 @@ type BeatmapBrowserPage() =
                 // page and stop again
                 page_cap <- pages_loaded + extra_pages
                 match_target <- match_target + 30
+                barren_pages <- 0
                 continue_from <- Some request
             | Some _ -> rebuild ()
             | None -> begin_search search_text.Value
@@ -751,7 +769,7 @@ type BeatmapBrowserPage() =
                     else
                         sprintf "%s %s" Icons.PLUS (%"beatmap_browser.load_more")
                 ),
-                (fun () -> resume_scan 24),
+                (fun () -> resume_scan 4),
                 (fun () -> !*(if scan_exhausted then Palette.DARK.O1 else Palette.MAIN.O2))
             )
 
@@ -921,7 +939,7 @@ type BeatmapBrowserPage() =
             else
                 // everything else is matched here, so more pages is all it needs
                 last_signature <- BeatmapFilters.signature ()
-                resume_scan 12
+                resume_scan 4
 
         match keys_retry with
         | Some request ->
@@ -929,6 +947,8 @@ type BeatmapBrowserPage() =
             Logging.Debug "Mino search didn't accept the search hints, searching without them"
             loaded.Clear()
             dead_orders <- []
+            barren_pages <- 0
+            last_matching <- 0
             pages_loaded <- 0
             rebuild ()
             search_with request.Kind request.Query 0 false
