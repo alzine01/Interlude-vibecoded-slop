@@ -580,97 +580,119 @@ type BeatmapBrowserPage() =
     let mutable last_hints = ""
 
     let json_downloader =
-        { new Async.CancelQueue<BeatmapSearch, MinoBeatmapSearch option * BeatmapSearch>() with
-            override this.Process(request: BeatmapSearch) =
+        { new Async.CancelQueue<BeatmapSearch list, (MinoBeatmapSearch option * BeatmapSearch) list>() with
+            override this.Process(requests: BeatmapSearch list) =
                 async {
-                    match! WebServices.download_json_async(request.Url) with
-                    | WebResult.Ok(data: MinoBeatmapSearch) -> return Some data, request
-                    | WebResult.HttpError 429 ->
-                        // the mirror wants us to slow down - stop the scan instead of retrying, and
-                        // don't sit on the download thread for a minute waiting it out
-                        Logging.Error "Mino rate limit hit"
+                    // the pages of one batch don't depend on each other, so they're fetched at the
+                    // same time - a filter that needs eight pages then costs two round trips, not eight
+                    let! results =
+                        WebServices.download_json_parallel_async<MinoBeatmapSearch>(
+                            requests |> List.map (fun request -> request.Url)
+                        )
+
+                    let mutable hit_rate_limit = false
+
+                    let parsed =
+                        results
+                        |> Array.map (function
+                            | WebResult.Ok(data: MinoBeatmapSearch) -> Some data
+                            | WebResult.HttpError 429 ->
+                                // the mirror wants us to slow down - stop the scan instead of retrying
+                                Logging.Error "Mino rate limit hit"
+                                hit_rate_limit <- true
+                                None
+                            | WebResult.HttpError code ->
+                                Logging.Error "Mino API returned code %i" code
+                                None
+                            | WebResult.Exception err ->
+                                Logging.Error "Error getting Mino data: %O" err
+                                None)
+                        |> Array.toList
+
+                    if hit_rate_limit then
                         rate_limited <- true
                         Threading.Thread.Sleep(2000)
-                        return None, request
-                    | WebResult.HttpError code ->
-                        Logging.Error "Mino API returned code %i" code
-                        return None, request
-                    | WebResult.Exception err ->
-                        Logging.Error "Error getting Mino data from '%s': %O" request.Url err
-                        return None, request
+
+                    return List.zip parsed requests
                 }
 
-            override this.Handle((data: MinoBeatmapSearch option, request: BeatmapSearch)) =
-                match data with
-                | Some search_results when search_results.Length > 0 ->
-                    for mapset in search_results do
-                        if BeatmapFilters.mania mapset |> Array.isEmpty |> not then
-                            loaded.Add mapset
+            override this.Handle((results: (MinoBeatmapSearch option * BeatmapSearch) list)) =
+                let mutable last: BeatmapSearch option = None
 
-                    pages_loaded <- pages_loaded + 1
-                    rebuild ()
+                for (data, request) in results do
+                    last <- Some request
 
-                    let matching = loaded |> Seq.filter BeatmapFilters.matches |> Seq.length
+                    match data with
+                    | Some search_results when search_results.Length > 0 ->
+                        for mapset in search_results do
+                            if BeatmapFilters.mania mapset |> Array.isEmpty |> not then
+                                loaded.Add mapset
 
-                    // a page that adds nothing at all is the signal that the filters are rare and the
-                    // rest of the cap is likely to be just as empty - three in a row is enough
-                    barren_pages <- if matching > last_matching then 0 else barren_pages + 1
-                    last_matching <- matching
+                        pages_loaded <- pages_loaded + 1
+                    // an empty page: the end of that ordering, or a rejected set of hints
+                    | Some _ ->
+                        if request.Page = 0 && request.Hints then
+                            keys_retry <- Some request
+                        elif request.Kind = BeatmapSearchKind.Exact && request.Page = 0 && request.Query.Trim() <> "" then
+                            unanswered_query <- Some request.Query
+                        else
+                            // one ordering running out is not the end of the scan - it samples several,
+                            // so carry on with the rest before calling the list finished
+                            dead_orders <- request.Order :: dead_orders
+                    | None ->
+                        if request.Page = 0 && request.Hints then
+                            // that mirror doesn't understand the search hints, so ask again without them
+                            keys_retry <- Some request
+                        // catboy needs every word in full, so a half-typed word finds nothing there -
+                        // rather than show 'no results', ask the fuzzy mirror once before giving up
+                        elif request.Kind = BeatmapSearchKind.Exact && request.Page = 0 && request.Query.Trim() <> "" then
+                            unanswered_query <- Some request.Query
+                        elif retries < 2 then
+                            // a page can just fail on a busy mirror - without this the scan quietly
+                            // stops partway and the list looks far shorter than it should be
+                            retries <- retries + 1
+                            retry_page <- Some request
+                        else
+                            ()
 
-                    // A filtered search is carried out here, not by the mirror - neither catboy nor
-                    // osu.direct actually applies genre, language, length, bpm or even the `keys=`
-                    // token. So it has to read page after page until it has found a list worth
-                    // scrolling, rather than showing the 1-2 matches that happened to be on page one.
-                    if
-                        BeatmapFilters.active_count () > 0
-                        && matching < match_target
-                        && pages_loaded < page_cap
-                        && barren_pages < 3
-                    then
-                        continue_from <- Some request
-                    else
-                        when_at_bottom <- Some request.NextPage
+                rebuild ()
 
+                let matching = loaded |> Seq.filter BeatmapFilters.matches |> Seq.length
+
+                // a page that adds nothing at all is the signal that the filters are rare and the
+                // rest of the cap is likely to be just as empty - three in a row is enough
+                barren_pages <- if matching > last_matching then 0 else barren_pages + 1
+                last_matching <- matching
+
+                if keys_retry.IsSome || unanswered_query.IsSome || retry_page.IsSome then
                     loading <- false
-                | Some _ ->
-                    // an empty page: either the end of the results or a rejected set of hints
-                    if request.Page = 0 && request.Hints then
-                        keys_retry <- Some request
-                    elif request.Kind = BeatmapSearchKind.Exact && request.Page = 0 && request.Query.Trim() <> "" then
-                        unanswered_query <- Some request.Query
-                    else
-                        // one ordering running out is not the end of the scan - it samples several,
-                        // so carry on with the rest before calling the list finished
-                        dead_orders <- request.Order :: dead_orders
+                elif rate_limited then
+                    // a rate limit ends the scan quietly; the next search will try again
+                    rate_limited <- false
+                    loading <- false
+                else
+                    match last with
+                    | None -> loading <- false
+                    | Some request ->
+                        // A filtered search is carried out here, not by the mirror - neither catboy
+                        // nor osu.direct applies genre, language, length, bpm or even the `keys=`
+                        // token. So it reads page after page until it has a list worth scrolling.
+                        let orders_dead = List.length dead_orders >= scan_order_count
 
-                        if pages_loaded >= page_cap then
+                        if
+                            BeatmapFilters.active_count () > 0
+                            && matching < match_target
+                            && pages_loaded < page_cap
+                            && barren_pages < 3
+                            && not orders_dead
+                        then
+                            continue_from <- Some request
+                        else
+                            if orders_dead then
+                                scan_exhausted <- true
+
                             when_at_bottom <- Some request.NextPage
                             loading <- false
-                        elif List.length dead_orders >= scan_order_count then
-                            scan_exhausted <- true
-                            loading <- false
-                        else
-                            continue_from <- Some request
-                | None ->
-                    if rate_limited then
-                        // a rate limit ends the scan quietly; the next search will try again
-                        rate_limited <- false
-                        loading <- false
-                    elif request.Page = 0 && request.Hints then
-                        // that mirror doesn't understand the search hints, so ask again without them
-                        // and let the results be filtered here instead
-                        keys_retry <- Some request
-                    // catboy needs every word in full, so a half-typed word finds nothing there
-                    // rather than show 'no results', ask the fuzzy mirror once before giving up
-                    elif request.Kind = BeatmapSearchKind.Exact && request.Page = 0 && request.Query.Trim() <> "" then
-                        unanswered_query <- Some request.Query
-                    elif request.Page > 0 && data.IsNone && retries < 2 then
-                        // a page can just fail on a busy mirror - without this the scan quietly stops
-                        // partway and the list looks far shorter than it should be
-                        retries <- retries + 1
-                        retry_page <- Some request
-                    else
-                        loading <- false
         }
 
     /// The orderings a scan rotates through. Walking a single ordering means every page is another
@@ -683,34 +705,61 @@ type BeatmapBrowserPage() =
         else
             [| server_order query_order.Value |]
 
+    /// How many pages one batch asks for. The mirror answers them at the same time, so a scan that
+    /// needs eight pages of results costs two round trips instead of eight.
+    let PARALLEL_PAGES = 4
+
     let rec search_with (kind: BeatmapSearchKind) (query: string) (step: int) (use_hints: bool) : unit =
         loading <- true
         when_at_bottom <- None
 
-        // each step is the next page of the next ordering, round robin, skipping the ones that ran out
+        // each step is the next page of the next ordering, round robin; the ones that ran out are
+        // stepped over, which keeps every other ordering's page numbers where they belong
         let orders = scan_orders ()
         scan_order_count <- orders.Length
+
+        // a batch is asked for all at once, so it can't read past the cap - and the fuzzy mirror
+        // ignores the ordering, which would make a batch of four the same page four times over
+        let room = max 0 (page_cap - pages_loaded)
+        let limit = if kind = BeatmapSearchKind.Fuzzy then min 1 room else min PARALLEL_PAGES room
+
+        let batch = ResizeArray<BeatmapSearch>()
         let mutable step = step
         let mutable guard = 0
 
-        while List.contains orders.[step % orders.Length] dead_orders && guard < 128 do
-            step <- step + 1
+        while batch.Count < limit && guard < 512 do
             guard <- guard + 1
 
-        let order = orders.[step % orders.Length]
-        let page = step / orders.Length
+            let order = orders.[step % orders.Length]
 
-        let request =
-            { Url = search_url use_hints kind query page order
-              Query = query
-              Page = step
-              Order = order
-              Kind = kind
-              Hints = use_hints
-              NextPage = (fun () -> search_with kind query (step + 1) use_hints) }
+            if List.contains order dead_orders then
+                // nothing further to ask of that one
+                step <- step + 1
+            else
+                let page = step / orders.Length
 
-        last_request <- Some request
-        json_downloader.Request request
+                batch.Add
+                    { Url = search_url use_hints kind query page order
+                      Query = query
+                      Page = step
+                      Order = order
+                      Kind = kind
+                      Hints = use_hints
+                      NextPage = (fun () -> search_with kind query (step + 1) use_hints) }
+
+                step <- step + 1
+
+        match List.ofSeq batch with
+        | [] when room <= 0 ->
+            // the cap is what stopped it, not the mirror running out
+            loading <- false
+            last_request |> Option.iter (fun request -> when_at_bottom <- Some request.NextPage)
+        | [] ->
+            scan_exhausted <- true
+            loading <- false
+        | requests ->
+            last_request <- Some(requests |> List.last)
+            json_downloader.Request requests
 
     let search (kind: BeatmapSearchKind) (query: string) (page: int) : unit =
         search_with kind query page true
@@ -963,7 +1012,7 @@ type BeatmapBrowserPage() =
         match retry_page with
         | Some request ->
             retry_page <- None
-            search_with request.Kind request.Query request.Page request.Hints
+            json_downloader.Request [ request ]
         | None -> ()
 
         match continue_from with

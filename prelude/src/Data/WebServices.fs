@@ -14,28 +14,31 @@ type WebResult<'T> =
 
 module WebServices =
 
+    let private download_string_client =
+        let handler = new HttpClientHandler()
+        handler.AutomaticDecompression <- DecompressionMethods.Deflate ||| DecompressionMethods.GZip
+        let client = new HttpClient(handler)
+        client.DefaultRequestHeaders.Add("User-Agent", "Interlude")
+        client.DefaultRequestHeaders.Add("Accept-Encoding", "gzip, deflate")
+        client
+
+    /// One GET, with no queue in front of it, so callers that have several independent urls can ask
+    /// for them all at once instead of one after the other
+    let download_string_async (url: string) : Async<WebResult<string>> =
+        async {
+            match! download_string_client.GetAsync(url) |> Async.AwaitTask |> Async.Catch with
+            | Choice1Of2 http_response ->
+                if http_response.StatusCode = HttpStatusCode.OK then
+                    let! text = http_response.Content.ReadAsStringAsync() |> Async.AwaitTask
+                    return WebResult.Ok(text)
+                else
+                    return WebResult.HttpError(int http_response.StatusCode)
+            | Choice2Of2 err -> return WebResult.Exception(err)
+        }
+
     let download_string =
-
-        let download_string_client =
-            let handler = new HttpClientHandler()
-            handler.AutomaticDecompression <- DecompressionMethods.Deflate ||| DecompressionMethods.GZip
-            let client = new HttpClient(handler)
-            client.DefaultRequestHeaders.Add("User-Agent", "Interlude")
-            client.DefaultRequestHeaders.Add("Accept-Encoding", "gzip, deflate")
-            client
-
         { new Async.Queue<string, WebResult<string>>() with
-            override this.Handle(url: string) : Async<WebResult<string>> =
-                async {
-                    match! download_string_client.GetAsync(url) |> Async.AwaitTask |> Async.Catch with
-                    | Choice1Of2 http_response ->
-                        if http_response.StatusCode = HttpStatusCode.OK then
-                            let! text = http_response.Content.ReadAsStringAsync() |> Async.AwaitTask
-                            return WebResult.Ok(text)
-                        else
-                            return WebResult.HttpError(int http_response.StatusCode)
-                    | Choice2Of2 err -> return WebResult.Exception(err)
-                }
+            override this.Handle(url: string) : Async<WebResult<string>> = download_string_async url
         }
 
     let download_image =
@@ -176,6 +179,23 @@ module WebServices =
             | WebResult.HttpError code -> callback(WebResult.HttpError(code))
             | WebResult.Exception err -> callback(WebResult.Exception(err))
         )
+
+    /// Fetches and parses several urls at the same time, for pages of a list that don't depend on
+    /// each other. Results come back in the order they were asked for
+    let download_json_parallel_async<'T> (urls: string list) : Async<WebResult<'T> array> =
+        urls
+        |> List.map (fun url ->
+            async {
+                match! download_string_async url with
+                | WebResult.Ok s ->
+                    match JSON.FromString<'T> s with
+                    | Ok parsed -> return WebResult.Ok parsed
+                    | Error err -> return WebResult.Exception err
+                | WebResult.HttpError code -> return WebResult.HttpError code
+                | WebResult.Exception err -> return WebResult.Exception err
+            }
+        )
+        |> Async.Parallel
 
     let download_json_async<'T> (url: string) : Async<WebResult<'T>> =
         async {
