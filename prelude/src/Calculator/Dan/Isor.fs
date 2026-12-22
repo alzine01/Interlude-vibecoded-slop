@@ -160,6 +160,12 @@ module Isor =
                 "Zeta", 37.8; "Eta", 40.5; "Theta", 43.5; "Iota", 46.5; "Kappa", 50.0
             ]
 
+    /// The learned layers - a per-skillset linear re-weighting of the three opinions, and a 98-feature
+    /// ridge correction fitted on a small dataset - were adding up to +0.53 dan points on top of the
+    /// ISOR blend, which is what moves labels around. They are still computed so the debug line can
+    /// show their opinion, but the blend is what decides the dan.
+    let private APPLY_LEARNED_LAYERS = false
+
     let private BPM_GAIN = 0.06
     let private BPM_PURITY_K = 20.0
     let private BPM_PURITY_X0 = 0.85
@@ -469,10 +475,15 @@ module Isor =
 
         let triang_dp = Math.Round(combined, 2)
 
-        let mutable base_dp =
+        let learned_base_dp =
             Ridge.lin_base_blend (triang_dp, dp_sr, dp_choke, dp_msd, sk_key)
+            |> fun base_lin -> Math.Round(top_scale_gate (base_lin, dp_sr), 2)
 
-        base_dp <- top_scale_gate (base_dp, dp_sr)
+        let base_dp =
+            if APPLY_LEARNED_LAYERS then
+                learned_base_dp
+            else
+                top_scale_gate (triang_dp, dp_sr)
 
         let ln_ratio = Detect.hold_ratio note_data |> float
         let dual_low = Ridge.is_available ()
@@ -480,7 +491,10 @@ module Isor =
         let mutable ridge_corr = 0.0
 
         let mutable dp =
-            if ln_ratio <= float Detect.LN_RIDGE_RATIO && (base_dp >= 10.5 || (dual_low && base_dp >= 1.2)) then
+            if
+                ln_ratio <= float Detect.LN_RIDGE_RATIO
+                && (learned_base_dp >= 10.5 || (dual_low && learned_base_dp >= 1.2))
+            then
                 let subrank =
                     {
                         SkKey = sk_key
@@ -499,10 +513,11 @@ module Isor =
                     }
 
                 let corrected, corr =
-                    Ridge.apply_correction base_dp bio msd sunny features.StreamPurity subrank
+                    Ridge.apply_correction learned_base_dp bio msd sunny features.StreamPurity subrank
 
                 ridge_corr <- corr
-                corrected
+
+                if APPLY_LEARNED_LAYERS then corrected else base_dp
             else
                 base_dp
 
@@ -577,7 +592,7 @@ module Isor =
                 WChoke = Math.Round(w_choke, 3)
                 WMsd = Math.Round(w_msd, 3)
                 TriangDp = triang_dp
-                BaseDp = Math.Round(base_dp, 2)
+                BaseDp = learned_base_dp
                 RidgeCorr = Math.Round(ridge_corr, 3)
                 FinalDp = dp
             }

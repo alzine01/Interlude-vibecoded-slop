@@ -37,7 +37,7 @@ module Format =
                 sprintf "n/a (%s)" d.MsdError
 
         sprintf
-            "SR %.2f→%.2f | choke %.1f | MSD %s | dp %.2f/%.2f/%.2f | w %.2f/%.2f/%.2f | tri %.2f base %.2f ridge %+.2f → %.2f | %s/%s od %.1f ln %.2f bio %b"
+            "SR %.2f→%.2f | choke %.1f | MSD %s | dp %.2f/%.2f/%.2f | w %.2f/%.2f/%.2f | tri %.2f | learned %.2f %+.2f (not applied) → %.2f | %s/%s od %.1f ln %.2f bio %b"
             d.RawSr
             d.ModSr
             d.ChokeNps

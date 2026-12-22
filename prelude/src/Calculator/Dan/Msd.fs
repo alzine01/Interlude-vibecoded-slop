@@ -27,6 +27,14 @@ module Msd =
     let mutable private exe_path: string option = None
     let mutable private last_error: string = "not configured"
 
+    /// Etterna's own MinaCalc, supplied by the game layer when it has one (Interlude hands over its
+    /// MinaCalc bridge here). Preferred over the bundled msd.exe: it is the current version of
+    /// MinaCalc, it is told the score goal explicitly, it rates natively at any rate and it answers
+    /// for 6K charts too. The exe stays as the fallback for builds without the bridge.
+    let mutable private provider: (Rate -> NoteData -> MsdScores option) option = None
+
+    let set_provider (fn: (Rate -> NoteData -> MsdScores option) option) : unit = provider <- fn
+
     let last_failure () : string = last_error
 
     let private set_error (msg: string) : unit = last_error <- msg
@@ -73,7 +81,17 @@ module Msd =
             set_error (sprintf "msd.exe not found; tried: %s" (String.Join(" | ", candidate_paths ())))
             None
 
-    let is_available () : bool = find_exe().IsSome
+    let is_available () : bool = provider.IsSome || find_exe().IsSome
+
+    let private from_provider (rate: Rate, note_data: NoteData) : MsdScores option =
+        match provider with
+        | None -> None
+        | Some fn ->
+            try
+                fn rate note_data
+            with ex ->
+                set_error (sprintf "bridge: %s" ex.Message)
+                None
 
     let private build_rows (rate: Rate, note_data: NoteData) : string option =
         if note_data.Keys <> 4 && note_data.Keys <> 7 then
@@ -215,7 +233,7 @@ module Msd =
         | None, _ -> None
         | _, None -> None
 
-    let calculate (rate: Rate, note_data: NoteData) : MsdScores option =
+    let private calculate_from_exe (rate: Rate, note_data: NoteData) : MsdScores option =
         let r = Math.Round(float (rate / 1.0f<rate>), 4)
         let native = [| 0.75; 1.0; 1.5 |]
 
@@ -248,6 +266,11 @@ module Msd =
                         Technical = lerp (a.Technical, b.Technical)
                     }
             | _ -> None
+
+    let calculate (rate: Rate, note_data: NoteData) : MsdScores option =
+        match from_provider (rate, note_data) with
+        | Some scores -> Some scores
+        | None -> calculate_from_exe (rate, note_data)
 
     let overall_msd (scores: MsdScores) : float =
         max scores.Overall (

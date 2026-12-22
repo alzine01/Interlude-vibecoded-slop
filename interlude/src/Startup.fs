@@ -40,9 +40,29 @@ module Startup =
         let msd_path = Path.Combine(AppContext.BaseDirectory, "DanCalc", "msd.exe")
         Msd.configure msd_path
 
+        // Every MSD in the game - the level select, the Skillsets page, the score screen and the dan
+        // calculator - comes from the MinaCalc bridge when it is present. The bundled msd.exe is an
+        // older MinaCalc that has to be told nothing, so it only serves as the fallback.
+        Msd.set_provider (
+            Some(fun rate chart ->
+                MinaCalcRating.calculate rate chart 0.93
+                |> Option.map (fun scores ->
+                    ({
+                        Overall = float scores.Overall
+                        Stream = float scores.Stream
+                        Jumpstream = float scores.Jumpstream
+                        Handstream = float scores.Handstream
+                        Stamina = float scores.Stamina
+                        Jackspeed = float scores.Jackspeed
+                        Chordjack = float scores.Chordjack
+                        Technical = float scores.Technical
+                     }
+                     : MsdScores)))
+        )
+
         match Msd.is_available () with
-        | true -> Logging.Info "DanCalc MSD ready (%s)" msd_path
-        | false -> Logging.Warn "DanCalc MSD unavailable (%s)" (Msd.last_failure ())
+        | true -> Logging.Info "MSD ready (bundled msd.exe fallback: %b)" (File.Exists msd_path)
+        | false -> Logging.Warn "MSD unavailable (%s)" (Msd.last_failure ())
 
         let post_init_thunk () =
             Content.LoadData()
