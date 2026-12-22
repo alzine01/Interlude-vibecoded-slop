@@ -533,7 +533,11 @@ type BeatmapBrowserPage() =
 
     /// How many pages this scan may read before it waits for the user, and the request it stopped on
     let mutable page_cap = 8
+    /// How many matches the scan is looking for before it stops reading
+    let mutable match_target = 60
     let mutable rate_limited = false
+    /// True when the mirror has handed back an empty page, so there is nothing further to load
+    let mutable scan_exhausted = false
     let mutable last_request: BeatmapSearch option = None
 
     /// Milliseconds since the page opened, and when a filter change should be turned into a search
@@ -584,15 +588,22 @@ type BeatmapBrowserPage() =
                     // osu.direct actually applies genre, language, length, bpm or even the `keys=`
                     // token. So it has to read page after page until it has found a list worth
                     // scrolling, rather than showing the 1-2 matches that happened to be on page one.
-                    let target = 60
-
-                    if BeatmapFilters.active_count () > 0 && matching < target && pages_loaded < page_cap then
+                    if BeatmapFilters.active_count () > 0 && matching < match_target && pages_loaded < page_cap then
                         continue_from <- Some request
                     else
                         when_at_bottom <- Some request.NextPage
 
                     loading <- false
-                | _ ->
+                | Some _ ->
+                    // an empty page: either the end of the results or a rejected set of hints
+                    if request.Page = 0 && request.Hints then
+                        keys_retry <- Some request
+                    elif request.Kind = BeatmapSearchKind.Exact && request.Page = 0 && request.Query.Trim() <> "" then
+                        unanswered_query <- Some request.Query
+                    else
+                        scan_exhausted <- true
+                        loading <- false
+                | None ->
                     if rate_limited then
                         // a rate limit ends the scan quietly; the next search will try again
                         rate_limited <- false
@@ -638,6 +649,7 @@ type BeatmapBrowserPage() =
         retry_page <- None
         retries <- 0
         rate_limited <- false
+        scan_exhausted <- false
         pages_loaded <- 0
         last_hints <- BeatmapFilters.hint_query ()
         last_signature <- BeatmapFilters.signature ()
@@ -646,20 +658,39 @@ type BeatmapBrowserPage() =
 
         // filtering happens on this side, so any filter at all means a much deeper scan
         page_cap <- if BeatmapFilters.active_count () > 0 then 24 else 8
+        match_target <- 60
 
         loaded.Clear()
         rebuild ()
         search BeatmapSearchKind.Exact query 0
 
-    /// Reads a few more pages of the scan that is already loaded, which is what a change to a
-    /// client-side filter needs - a new search would throw away the pages it has already read
-    let resume_scan () : unit =
-        match last_request with
-        | Some request when not loading ->
-            page_cap <- pages_loaded + 12
-            continue_from <- Some request
-        | Some _ -> rebuild ()
-        | None -> begin_search search_text.Value
+    /// Reads more pages of the scan that is already loaded - a new search would throw away the pages
+    /// it has already read, and this is what both a filter change and the Load more button need
+    let resume_scan (extra_pages: int) : unit =
+        if scan_exhausted then
+            rebuild ()
+        else
+            match last_request with
+            | Some request when not loading ->
+                // the target has to grow as well, or a scan that already found enough would read one
+                // page and stop again
+                page_cap <- pages_loaded + extra_pages
+                match_target <- match_target + 30
+                continue_from <- Some request
+            | Some _ -> rebuild ()
+            | None -> begin_search search_text.Value
+
+    /// Something to press when a filtered scan has stopped and the list is still short
+    let load_more_button =
+        let button =
+            Button(
+                (fun () -> sprintf "%s %s" Icons.PLUS %"beatmap_browser.load_more"),
+                (fun () -> resume_scan 24)
+            )
+
+        button.Disabled <- (fun () -> loading || scan_exhausted)
+        button.TextColor <- K Colors.text_yellow_2
+        button.Conditional(fun () -> BeatmapFilters.active_count () > 0)
 
     let statuses = statuses |> Setting.trigger(fun _ -> begin_search search_text.Value)
 
@@ -682,12 +713,15 @@ type BeatmapBrowserPage() =
                 Text(fun () ->
                     if loading then
                         sprintf "%i %s · %s" result_count (%"beatmap_browser.results") (%"beatmap_browser.scanning")
+                    elif scan_exhausted then
+                        sprintf "%i %s · %s" result_count (%"beatmap_browser.results") (%"beatmap_browser.end_of_results")
                     else
                         sprintf "%i %s · %i %s" result_count (%"beatmap_browser.results") pages_loaded (%"beatmap_browser.pages")
                 )
                     .Color(Colors.text_greyout)
                     .Align(Alignment.CENTER)
-                    .Position(Position.SliceB(30.0f))
+                    .Position(Position.SliceB(30.0f)),
+                load_more_button.Position(Position.SliceB(30.0f).SlicePercentR(0.2f).ShrinkR(10.0f))
             )
 
     let filters_button =
@@ -815,7 +849,7 @@ type BeatmapBrowserPage() =
             else
                 // everything else is matched here, so more pages is all it needs
                 last_signature <- BeatmapFilters.signature ()
-                resume_scan ()
+                resume_scan 12
 
         match keys_retry with
         | Some request ->
