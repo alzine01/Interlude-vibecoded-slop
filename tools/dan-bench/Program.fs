@@ -92,10 +92,10 @@ let private dominant_bpm (chart: Chart) : float =
     if chart.BPM.Length = 0 then
         180.0
     else
-        let counts = Dictionary<float32, int>()
+        let counts = Dictionary<float32<ms / beat>, int>()
 
         for item in chart.BPM do
-            let key = item.Data
+            let key = item.Data.MsPerBeat
             counts.[key] <- (match counts.TryGetValue key with
                              | true, c -> c + 1
                              | _ -> 1)
