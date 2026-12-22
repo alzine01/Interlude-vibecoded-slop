@@ -130,7 +130,12 @@ module DanCalibration =
         add (sprintf "%i charts scanned, %i rated, %i with an official dan in the difficulty name" seen written labelled)
         add (sprintf "%i of those are 4K rice (no holds, MSD available) - the fits below use only those" rows.Length)
         add ""
-        add "dan    n  | median msd | median sr | median choke | median dp (ours)"
+        add "An official dan is the floor of a one dan wide band: Epsilon covers 15.00 to 15.99."
+        add "Each ruler is anchored at the middle of its band, so an average chart labelled Epsilon"
+        add "should read 15.50, not 15.00. dev is our dp minus that centre (dan + 0.5) and is the"
+        add "number that says whether we run high or low. A band with only a few charts is noisy."
+        add ""
+        add "dan    n  | med msd | med sr | med choke | med dp |   dev"
 
         for dan, group in rows |> Array.groupBy (fun (dan, _, _, _, _) -> dan) |> Array.sortBy fst do
             let column (pick: float * float * float * float * float -> float) =
@@ -138,13 +143,14 @@ module DanCalibration =
 
             add (
                 sprintf
-                    "%4.2f %4i | %10.2f | %9.2f | %12.1f | %6.2f"
+                    "%4.2f %4i | %7.2f | %6.2f | %9.1f | %6.2f | %+5.2f"
                     dan
                     group.Length
                     (column (fun (_, _, _, msd, _) -> msd))
                     (column (fun (_, sr, _, _, _) -> sr))
                     (column (fun (_, _, choke, _, _) -> choke))
                     (column (fun (_, _, _, _, dp) -> dp))
+                    (column (fun (_, _, _, _, dp) -> dp) - dan - 0.5)
             )
 
         add ""
@@ -175,13 +181,16 @@ module DanCalibration =
         add ""
 
         if rows.Length > 0 then
-            let bias = rows |> Array.map (fun (dan, _, _, _, dp) -> dp - dan)
+            let dev = rows |> Array.map (fun (dan, _, _, _, dp) -> dp - (dan + 0.5))
+            let dev_floor = rows |> Array.map (fun (dan, _, _, _, dp) -> dp - dan)
+
+            add (sprintf "our dp minus band centre: mean %+.2f, median %+.2f dan" (Array.average dev) (median dev))
 
             add (
                 sprintf
-                    "our dp minus official dan: mean %+.2f, median %+.2f dan"
-                    (Array.average bias)
-                    (median bias)
+                    "the same against the band floor: mean %+.2f, median %+.2f - that gap is the band convention, not an error"
+                    (Array.average dev_floor)
+                    (median dev_floor)
             )
 
         let result = lines.ToArray()
