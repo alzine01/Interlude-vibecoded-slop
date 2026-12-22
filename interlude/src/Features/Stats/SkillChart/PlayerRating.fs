@@ -332,8 +332,8 @@ module PlayerRating =
 
                     chart.Value
 
-                let record (values: float32 array) (rate: float32) (timestamp: int64) : unit =
-                    tally.Add(chart_id, timestamp, Some(title, difficulty_name), rate, values)
+                let record (values: float32 array) (rate: Rate) (timestamp: int64) : unit =
+                    tally.Add(chart_id, timestamp, Some(title, difficulty_name), rate / 1.0f<rate>, values)
 
                 let rate_score (score: Prelude.Data.UserDatabase.Score) : unit =
                     match chart_for_rating () with

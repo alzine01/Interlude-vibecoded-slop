@@ -74,13 +74,15 @@ module SkillChartProfiles =
                                 let parts = line.Substring(6).Split('\t')
 
                                 if parts.Length = 12 then
-                                    Some
-                                        { PlayerRating.ScoreRating.ChartId = ""
+                                    let score: PlayerRating.ScoreRating =
+                                        { ChartId = ""
                                           Timestamp = int64 (number parts.[0])
                                           Title = parts.[1]
                                           DifficultyName = parts.[2]
                                           Rate = number parts.[3]
                                           Values = Array.init 8 (fun i -> number parts.[i + 4]) }
+
+                                    Some score
                                 else
                                     None)
 
