@@ -1,0 +1,72 @@
+name: Dan calculator benchmark
+
+# Scores Prelude's dan calculator against the Leo_Black VSRG benchmark corpus:
+# 1450 charts, 1397 labels, the same set the upstream ISOR engine reports its
+# numbers on. Results land in the run summary and as an artifact.
+#
+# See docs/developers/dan-calc-benchmark-plan.md
+
+on:
+  workflow_dispatch:
+
+jobs:
+  bench:
+    runs-on: windows-latest
+
+    steps:
+      - name: Check out source and submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Fetch benchmark corpus
+        shell: pwsh
+        run: |
+          $base = "https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark/raw/main/samples"
+          New-Item -ItemType Directory -Force -Path bench-corpus | Out-Null
+          Invoke-WebRequest "$base/data.csv" -OutFile bench-corpus/data.csv
+          Invoke-WebRequest "$base/samples.7z" -OutFile bench-corpus/samples.7z
+          Get-ChildItem bench-corpus | Format-Table Name, Length
+
+      - name: Extract charts
+        shell: pwsh
+        run: |
+          $sevenZip = "C:\Program Files\7-Zip\7z.exe"
+          if (-not (Test-Path $sevenZip)) { $sevenZip = "7z" }
+          & $sevenZip x bench-corpus/samples.7z "-obench-corpus/charts" -y | Select-Object -Last 3
+          (Get-ChildItem bench-corpus/charts -Recurse -Filter *.osu).Count
+
+      - name: Build and run the benchmark
+        shell: pwsh
+        run: |
+          dotnet run -c Release --project tools/dan-bench/DanBench.fsproj -- `
+            bench-corpus/charts `
+            bench-corpus/data.csv `
+            interlude/src/Resources/DanCalc/msd.exe `
+            dan-bench-results.csv 2>&1 | Tee-Object -FilePath dan-bench.log
+
+      - name: Publish summary
+        if: always()
+        shell: pwsh
+        run: |
+          if (Test-Path dan-bench.log) {
+            $log = Get-Content dan-bench.log -Raw
+            "``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            $log | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            "``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          }
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dan-bench-results
+          path: |
+            dan-bench-results.csv
+            dan-bench.log
+          if-no-files-found: warn
