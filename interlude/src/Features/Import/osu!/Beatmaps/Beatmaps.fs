@@ -445,6 +445,9 @@ type BeatmapBrowserPage() =
         (if statuses.Value.Contains(0) then "status=-2&status=-1&" else "")
         + (statuses.Value |> Seq.map(sprintf "status=%i") |> String.concat "&")
 
+    /// How many sets one request asks for. The mirror's own cap is 100 and pages are the slow part
+    let PAGE_SIZE = 100
+
     /// The mirrors' own names for the orderings they can do. Community rating is not one of them, so it
     /// is sorted here instead - over the results that have been loaded so far.
     let server_order (order: string) : string =
@@ -476,11 +479,14 @@ type BeatmapBrowserPage() =
         match kind with
         | BeatmapSearchKind.Exact ->
             sprintf
-                "https://catboy.best/api/v2/search?query=%s&mode=3&sort=%s:%s&limit=50&offset=%i&%s%s"
+                // the mirror takes any page size up to at least 101, and every page is a round trip,
+                // so asking for twice as much halves the wait for the same amount of ground covered
+                "https://catboy.best/api/v2/search?query=%s&mode=3&sort=%s:%s&limit=%i&offset=%i&%s%s"
                 (Uri.EscapeDataString(query))
                 order
                 (if descending_order.Value then "desc" else "asc")
-                (page * 50)
+                PAGE_SIZE
+                (page * PAGE_SIZE)
                 (status_string())
                 (category_string ())
         | BeatmapSearchKind.Fuzzy ->
@@ -709,9 +715,9 @@ type BeatmapBrowserPage() =
         last_request <- None
         last_shown <- [||]
 
-        // filtering happens on this side, so any filter at all means a much wider scan: 40 steps is
-        // eight pages from each of the ~five orderings the scan samples
-        page_cap <- if BeatmapFilters.active_count () > 0 then 40 else 8
+        // filtering happens on this side, so any filter at all means a much wider scan: 24 steps is
+        // six pages from each of the four orderings the scan samples, and 2400 sets in all
+        page_cap <- if BeatmapFilters.active_count () > 0 then 24 else 8
         match_target <- 60
 
         loaded.Clear()
@@ -745,7 +751,7 @@ type BeatmapBrowserPage() =
                     else
                         sprintf "%s %s" Icons.PLUS (%"beatmap_browser.load_more")
                 ),
-                (fun () -> resume_scan 40),
+                (fun () -> resume_scan 24),
                 (fun () -> !*(if scan_exhausted then Palette.DARK.O1 else Palette.MAIN.O2))
             )
 
