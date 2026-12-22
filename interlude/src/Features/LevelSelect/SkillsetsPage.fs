@@ -253,10 +253,175 @@ type private SkillsetDisplay() =
             Alignment.RIGHT
         )
 
+/// Your own skillset ratings - the same aggregation Etterna's profile shows, from every score you
+/// have on file, rather than one chart's skillsets.
+type private PlayerSkillsetDisplay() =
+    inherit Container(NodeType.None)
+
+    let names = PlayerRating.SKILLSETS
+
+    override this.Init(parent: Widget) : unit =
+        PlayerRating.recalculate ()
+        base.Init(parent)
+
+    override this.Draw() : unit =
+        Render.rect this.Bounds (Colors.shadow_2.O4a 205)
+
+        let panel = this.Bounds.Shrink(PAGE_MARGIN_X - 30.0f, PAGE_MARGIN_Y - 40.0f)
+        let state = PlayerRating.current ()
+        let overall = state |> Option.map (fun s -> s.Overall) |> Option.defaultValue 0.0f
+
+        Render.rect (panel.Expand(2.0f)) (Colors.white.O1)
+        Render.rect panel (Colors.shadow_1.O4a 235)
+        Render.rect (panel.SliceT(3.0f)) (Difficulty.color overall)
+
+        let content = panel.Shrink(34.0f, 26.0f).ShrinkB(74.0f)
+        let left = content.Left
+        let width = content.Width
+        let top = content.Top
+
+        let row (y: float32) (height: float32) : Rect = Rect.FromSize(left, top + y, width, height)
+
+        // ------------------------------------------------ what this is, and how far along it is
+        Text.fill_b(
+            Style.font,
+            %"levelselect.skillsets.player_title",
+            (row 0.0f 54.0f).SlicePercentL(0.62f),
+            Colors.text,
+            Alignment.LEFT
+        )
+
+        let subtitle =
+            match state with
+            | Some s when s.Complete ->
+                sprintf "%i %s  ·  %i %s" s.Charts (%"levelselect.skillsets.charts") s.Scores (%"levelselect.skillsets.scores")
+            | Some s -> sprintf "%s %i/%i" (%"levelselect.skillsets.calculating") s.Done s.Total
+            | None -> %"levelselect.skillsets.calculating"
+
+        Text.fill_b(Style.font, subtitle, row 0.0f 54.0f, Colors.text_greyout, Alignment.RIGHT)
+
+        Render.rect (row 96.0f 2.0f) (Colors.white.O1)
+
+        // ------------------------------------------------ the headline number
+        let column_width = width / 3.0f
+        let headline = 118.0f
+
+        let number (index: int) (value: string) (caption: string) (value_color: System.Drawing.Color) (background: System.Drawing.Color) : unit =
+            let column = Rect.FromSize(left + float32 index * column_width, top + headline, column_width, 84.0f)
+            Text.fill_b(Style.font, value, column, (value_color, background), Alignment.CENTER)
+
+            Text.fill_b(
+                Style.font,
+                caption,
+                Rect.FromSize(column.Left, top + headline + 88.0f, column_width, 22.0f),
+                Colors.text_greyout,
+                Alignment.CENTER
+            )
+
+        number 0 (sprintf "%.2f" overall) (%"levelselect.skillsets.overall") Colors.white (Difficulty.color overall)
+
+        let count (select: PlayerRating.State -> int) : string =
+            match state with
+            | Some s -> string (select s)
+            | None -> "--"
+
+        number 1 (count (fun s -> s.Charts)) (%"levelselect.skillsets.charts") Colors.white Colors.shadow_2
+        number 2 (count (fun s -> s.Scores)) (%"levelselect.skillsets.scores") Colors.white Colors.shadow_2
+
+        Render.rect (row (headline + 118.0f) 2.0f) (Colors.white.O1)
+
+        // ------------------------------------------------ skillset bars
+        let bars_top = top + headline + 134.0f
+        let bars_bottom = content.Bottom - 44.0f
+        let bars_height = bars_bottom - bars_top
+
+        match state with
+        | Some s when s.Scores > 0 && bars_height > 40.0f ->
+            let skills = Array.zip names s.Skillsets |> Array.sortByDescending snd
+            let row_height = min 64.0f (bars_height / float32 skills.Length)
+            let strongest = skills |> Array.fold(fun best (_, value) -> max best value) 25.0f
+            let label_height = min 34.0f (row_height * 0.72f)
+            let bar_height = min 22.0f (row_height * 0.36f)
+
+            for i in 0 .. skills.Length - 1 do
+                let name, value = skills.[i]
+                let row_top = bars_top + float32 i * row_height
+                let text_y = row_top + row_height * 0.5f - label_height * 0.5f
+
+                Text.fill_b(
+                    Style.font,
+                    name,
+                    Rect.FromSize(left, text_y, 250.0f, label_height),
+                    Colors.text_subheading,
+                    Alignment.LEFT
+                )
+
+                let track =
+                    Rect.FromSize(
+                        left + 260.0f,
+                        row_top + row_height * 0.5f - bar_height * 0.5f,
+                        max 120.0f (width - 400.0f),
+                        bar_height
+                    )
+
+                Render.rect track (Colors.white.O1)
+
+                let filled = track.SliceL(track.Width * min 1.0f (value / strongest))
+                Render.rect filled (Difficulty.color value)
+
+                Text.fill_b(
+                    Style.font,
+                    sprintf "%.2f" value,
+                    Rect.FromSize(track.Right + 16.0f, text_y, 120.0f, label_height),
+                    (Colors.white, Difficulty.color value),
+                    Alignment.RIGHT
+                )
+        | _ ->
+            let message =
+                match state with
+                | Some s when s.Complete -> %"levelselect.skillsets.no_scores"
+                | Some _ -> %"levelselect.skillsets.calculating"
+                | None -> %"levelselect.skillsets.calculating"
+
+            Text.fill_b(
+                Style.font,
+                message,
+                Rect.FromSize(left, bars_top, width, 34.0f),
+                Colors.text_greyout,
+                Alignment.LEFT
+            )
+
+        // ------------------------------------------------ text at the bottom
+        match state with
+        | Some s when s.NoBridge && s.Scores = 0 ->
+            Text.fill_b(
+                Style.font,
+                %"levelselect.skillsets.no_bridge",
+                Rect.FromSize(left, content.Bottom - 32.0f, width, 30.0f),
+                Colors.text_greyout,
+                Alignment.RIGHT
+            )
+        | _ -> ()
+
 type SkillsetsPage() =
     inherit Page()
 
-    let display = SkillsetDisplay()
+    static let selected_tab = Setting.simple 1
+
+    let tab_container = SwapContainer()
+    let chart_display = SkillsetDisplay()
+    let player_display = PlayerSkillsetDisplay()
+
+    let tab_options: (Widget * string) array =
+        [|
+            chart_display, %"levelselect.skillsets.chart"
+            player_display, %"levelselect.skillsets.player"
+        |]
+
+    override this.Header() : Widget =
+        TabButtons
+            .CreatePersistent(tab_options, tab_container, selected_tab)
+            .Position(Position.SlicePercentL(0.4f).ShrinkT(50.0f).SliceT(TabButtons.HEIGHT).ShrinkX(40.0f))
 
     override this.Content() : Widget =
         // an invisible focusable element is listed first on purpose: a page whose content nothing
@@ -268,7 +433,8 @@ type SkillsetsPage() =
             .Position(Position.DEFAULT)
             .With(
                 Dummy(NodeType.Leaf).Position(Position.DEFAULT),
-                display.Position(Position.DEFAULT)
+                tab_container.Position(Position.DEFAULT)
             )
 
-    override this.Title = sprintf "%s %s" Icons.LIST (%"levelselect.skillsets")
+
+    override this.Title = Icons.LIST + %"levelselect.skillsets"

@@ -21,6 +21,14 @@ struct InputNote {
 struct Response {
     overall: f32,
     ssr_overall: f32,
+    /// Per-skillset SSRs of a score, which is what Etterna aggregates into player ratings
+    ssr_stream: f32,
+    ssr_jumpstream: f32,
+    ssr_handstream: f32,
+    ssr_stamina: f32,
+    ssr_jackspeed: f32,
+    ssr_chordjack: f32,
+    ssr_technical: f32,
     stream: f32,
     jumpstream: f32,
     handstream: f32,
@@ -29,6 +37,30 @@ struct Response {
     chordjack: f32,
     technical: f32,
     error: Option<String>,
+}
+
+impl Response {
+    fn failed(error: String) -> Self {
+        Response {
+            overall: 0.0,
+            ssr_overall: 0.0,
+            ssr_stream: 0.0,
+            ssr_jumpstream: 0.0,
+            ssr_handstream: 0.0,
+            ssr_stamina: 0.0,
+            ssr_jackspeed: 0.0,
+            ssr_chordjack: 0.0,
+            ssr_technical: 0.0,
+            stream: 0.0,
+            jumpstream: 0.0,
+            handstream: 0.0,
+            stamina: 0.0,
+            jackspeed: 0.0,
+            chordjack: 0.0,
+            technical: 0.0,
+            error: Some(error),
+        }
+    }
 }
 
 fn calculate(calc: &Calc, request: Request) -> Result<Response, String> {
@@ -55,6 +87,13 @@ fn calculate(calc: &Calc, request: Request) -> Result<Response, String> {
     Ok(Response {
         overall: result.overall,
         ssr_overall: ssr.overall,
+        ssr_stream: ssr.stream,
+        ssr_jumpstream: ssr.jumpstream,
+        ssr_handstream: ssr.handstream,
+        ssr_stamina: ssr.stamina,
+        ssr_jackspeed: ssr.jackspeed,
+        ssr_chordjack: ssr.chordjack,
+        ssr_technical: ssr.technical,
         stream: result.stream,
         jumpstream: result.jumpstream,
         handstream: result.handstream,
@@ -75,18 +114,12 @@ fn main() {
     for line in stdin.lock().lines() {
         let response = match line {
             Ok(line) => match serde_json::from_str::<Request>(&line) {
-                Ok(request) => calculate(&calc, request).unwrap_or_else(|e| Response {
-                    overall: 0.0, ssr_overall: 0.0, stream: 0.0, jumpstream: 0.0, handstream: 0.0,
-                    stamina: 0.0, jackspeed: 0.0, chordjack: 0.0, technical: 0.0,
-                    error: Some(e),
-                }),
-                Err(e) => Response { overall: 0.0, ssr_overall: 0.0, stream: 0.0, jumpstream: 0.0,
-                    handstream: 0.0, stamina: 0.0, jackspeed: 0.0, chordjack: 0.0,
-                    technical: 0.0, error: Some(format!("invalid request: {e}")) },
+                Ok(request) => {
+                    calculate(&calc, request).unwrap_or_else(Response::failed)
+                }
+                Err(e) => Response::failed(format!("invalid request: {e}")),
             },
-            Err(e) => Response { overall: 0.0, ssr_overall: 0.0, stream: 0.0, jumpstream: 0.0,
-                handstream: 0.0, stamina: 0.0, jackspeed: 0.0, chordjack: 0.0,
-                technical: 0.0, error: Some(format!("stdin error: {e}")) },
+            Err(e) => Response::failed(format!("stdin error: {e}")),
         };
         println!("{}", serde_json::to_string(&response).unwrap());
     }

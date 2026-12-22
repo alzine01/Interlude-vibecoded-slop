@@ -35,6 +35,8 @@ type ChartSaveData(chart_id: string, data: DbChartData, db: UserDatabase) =
 
     // todo: add locks to protect from threads
 
+    member this.ChartId = chart_id
+
     member this.Offset
         with get () = offset
         and set v =

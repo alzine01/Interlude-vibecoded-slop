@@ -14,6 +14,15 @@ open Prelude.Calculator.Dan
 type MinaCalcScores =
     { Overall: float32
       SsrOverall: float32
+      /// The per-skillset SSRs of a score - what Etterna aggregates into player ratings. Zero when
+      /// the bridge in use predates them
+      SsrStream: float32
+      SsrJumpstream: float32
+      SsrHandstream: float32
+      SsrStamina: float32
+      SsrJackspeed: float32
+      SsrChordjack: float32
+      SsrTechnical: float32
       Stream: float32
       Jumpstream: float32
       Handstream: float32
@@ -104,6 +113,12 @@ module MinaCalcRating =
 
             None
 
+    /// A number from the bridge's reply, or zero when the bridge that answered is too old to send it
+    let private number (root: JsonElement) (name: string) : float32 =
+        match root.TryGetProperty name with
+        | true, value when value.ValueKind = JsonValueKind.Number -> value.GetSingle()
+        | _ -> 0.0f
+
     let private scores_from_json (output: string) =
         use doc = JsonDocument.Parse(output)
         let root = doc.RootElement
@@ -112,15 +127,22 @@ module MinaCalcRating =
             Error(error.GetString())
         else
             Ok
-                { Overall = root.GetProperty("overall").GetSingle()
-                  SsrOverall = root.GetProperty("ssr_overall").GetSingle()
-                  Stream = root.GetProperty("stream").GetSingle()
-                  Jumpstream = root.GetProperty("jumpstream").GetSingle()
-                  Handstream = root.GetProperty("handstream").GetSingle()
-                  Stamina = root.GetProperty("stamina").GetSingle()
-                  Jackspeed = root.GetProperty("jackspeed").GetSingle()
-                  Chordjack = root.GetProperty("chordjack").GetSingle()
-                  Technical = root.GetProperty("technical").GetSingle()
+                { Overall = number root "overall"
+                  SsrOverall = number root "ssr_overall"
+                  SsrStream = number root "ssr_stream"
+                  SsrJumpstream = number root "ssr_jumpstream"
+                  SsrHandstream = number root "ssr_handstream"
+                  SsrStamina = number root "ssr_stamina"
+                  SsrJackspeed = number root "ssr_jackspeed"
+                  SsrChordjack = number root "ssr_chordjack"
+                  SsrTechnical = number root "ssr_technical"
+                  Stream = number root "stream"
+                  Jumpstream = number root "jumpstream"
+                  Handstream = number root "handstream"
+                  Stamina = number root "stamina"
+                  Jackspeed = number root "jackspeed"
+                  Chordjack = number root "chordjack"
+                  Technical = number root "technical"
                   Error = null }
 
     /// MSD is rated at the chart's own rate (the rate can be given separately for SSR, which Etterna
@@ -216,6 +238,22 @@ module MinaCalcRating =
     /// Both ratings at one rate
     let calculate (rate: Rate) (chart: NoteData) (score_goal: float) : MinaCalcScores option =
         calculate_at rate rate chart score_goal
+
+    /// The seven per-skillset SSRs of one score, in the order `PlayerRating.SKILLSETS` uses - this
+    /// is what Etterna aggregates to get your player ratings
+    let calculate_skillset_ssr (rate: Rate) (chart: NoteData) (score_goal: float) : float32 array option =
+        calculate rate chart score_goal
+        |> Option.map (fun scores ->
+            [|
+                scores.SsrStream
+                scores.SsrJumpstream
+                scores.SsrHandstream
+                scores.SsrStamina
+                scores.SsrJackspeed
+                scores.SsrChordjack
+                scores.SsrTechnical
+            |]
+        )
 
     /// Chart MSD from the bridge, falling back to the bundled DanCalc msd.exe
     let calculate_overall_msd (rate: Rate) (chart: NoteData) : float32 option =
