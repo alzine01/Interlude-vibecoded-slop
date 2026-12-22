@@ -65,6 +65,14 @@ jobs:
             "``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             $log | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
             "``````" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+            # Workflow logs and artifacts live behind storage that an automated agent may not be
+            # able to reach, but check-run annotations are readable through the API. Emit the
+            # results as notices so the numbers can always be retrieved programmatically.
+            foreach ($line in Get-Content dan-bench.log | Select-Object -First 45) {
+              $msg = $line.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+              if ($msg.Trim()) { Write-Host "::notice::$msg" }
+            }
           }
 
       - name: Upload results
