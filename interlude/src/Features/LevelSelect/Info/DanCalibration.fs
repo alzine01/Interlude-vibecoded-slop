@@ -16,10 +16,26 @@ open Prelude.Calculator.Dan
 open Interlude.Content
 open Interlude.UI
 
+/// One labelled 4K rice chart: what the calculator measured, what it decided, and the dan the
+/// difficulty name claims
+type private CalibrationSample =
+    {
+        Dan: float
+        Sr: float
+        Choke: float
+        Msd: float
+        DpSr: float
+        DpChoke: float
+        DpMsd: float
+        Dp: float
+        Pack: string
+    }
+
 /// Rates every chart in the library at 1.00x and writes what the dan calculator measured, next to the
-/// dan its difficulty name claims, so the ruler tables can be fitted against real labels instead of
+/// dan its difficulty name claims, so the ruler tables can be checked against real labels instead of
 /// guesses. One row per chart in Data/dan_calibration.tsv, plus a short per-dan summary in
-/// Data/dan_calibration_summary.txt that is small enough to read at a glance.
+/// Data/dan_calibration_summary.txt that fits the rulers, reports how far off the blend is, and works
+/// out what mix of the three opinions the library would have preferred.
 module DanCalibration =
 
     let private greek =
@@ -64,6 +80,15 @@ module DanCalibration =
             else
                 None
 
+    /// "Dan ~ REFORM ~ StaminaMap Pack" -> "StaminaMap Pack"
+    let private pack_of (title: string) : string =
+        let parts = title.Split('~')
+
+        if parts.Length >= 3 then
+            parts.[parts.Length - 1].Trim()
+        else
+            title
+
     let private running = ref false
     let private gate = obj ()
 
@@ -89,6 +114,25 @@ module DanCalibration =
             else
                 sorted.[mid]
 
+    let private mean_of (values: float array) : float =
+        if values.Length = 0 then nan else Array.average values
+
+    let private rms_of (values: float array) : float =
+        if values.Length = 0 then nan
+        else sqrt (values |> Array.averageBy (fun v -> v * v))
+
+    let private correlation (xs: float array) (ys: float array) : float =
+        if xs.Length < 3 || xs.Length <> ys.Length then
+            nan
+        else
+            let mx = Array.average xs
+            let my = Array.average ys
+            let sxy = Array.map2 (fun x y -> (x - mx) * (y - my)) xs ys |> Array.sum
+            let sxx = xs |> Array.sumBy (fun x -> (x - mx) ** 2.0)
+            let syy = ys |> Array.sumBy (fun y -> (y - my) ** 2.0)
+
+            if sxx <= 0.0 || syy <= 0.0 then nan else sxy / sqrt (sxx * syy)
+
     /// Least squares y = a + b*x, returned with the residual so a bad fit is obvious
     let private fit (points: (float * float) array) : float * float * float =
         if points.Length < 5 then
@@ -107,6 +151,33 @@ module DanCalibration =
                 let rms = sqrt (points |> Array.averageBy (fun (x, y) -> (y - (a + b * x)) ** 2.0))
                 a, b, rms
 
+    /// The best convex mix of the three opinions against the band centres, in 0.05 steps.
+    /// If this lands near the weights the blend already uses, the blend is not the thing to change.
+    let private best_mix (rows: CalibrationSample array) : float * float * float * float =
+        let mutable best_err = infinity
+        let mutable b_sr = 0.0
+        let mutable b_choke = 0.0
+        let mutable b_msd = 0.0
+
+        for i in 0 .. 20 do
+            for j in 0 .. 20 - i do
+                let w_sr = float i / 20.0
+                let w_choke = float j / 20.0
+                let w_msd = 1.0 - w_sr - w_choke
+
+                let err =
+                    rows
+                    |> Array.map (fun s -> w_sr * s.DpSr + w_choke * s.DpChoke + w_msd * s.DpMsd - (s.Dan + 0.5))
+                    |> rms_of
+
+                if err < best_err then
+                    best_err <- err
+                    b_sr <- w_sr
+                    b_choke <- w_choke
+                    b_msd <- w_msd
+
+        best_err, b_sr, b_choke, b_msd
+
     let private od_of (meta: ChartMeta) : float =
         meta.Origins
         |> Seq.tryPick (function
@@ -114,49 +185,50 @@ module DanCalibration =
             | _ -> None)
         |> Option.defaultValue Adapter.DEFAULT_OD
 
-    /// Per-official-dan medians plus linear fits of dan against each measurement, restricted to the
-    /// 4K rice charts the ISOR tables are made for
     let private write_summary
         (path: string)
         (seen: int, written: int, labelled: int)
-        (rows: (float * float * float * float * float) array)
+        (rows: CalibrationSample array)
         : string array =
         let lines = ResizeArray<string>()
 
         let add (line: string) = lines.Add line
 
+        let dev_of (sample: CalibrationSample) : float = sample.Dp - (sample.Dan + 0.5)
+
         add "Interlude dan calibration summary"
         add ""
         add (sprintf "%i charts scanned, %i rated, %i with an official dan in the difficulty name" seen written labelled)
-        add (sprintf "%i of those are 4K rice (no holds, MSD available) - the fits below use only those" rows.Length)
+        add (sprintf "%i of those are 4K rice (no holds, MSD available) - everything below uses only those" rows.Length)
         add ""
         add "An official dan is the floor of a one dan wide band: Epsilon covers 15.00 to 15.99."
         add "Each ruler is anchored at the middle of its band, so an average chart labelled Epsilon"
         add "should read 15.50, not 15.00. dev is our dp minus that centre (dan + 0.5) and is the"
         add "number that says whether we run high or low. A band with only a few charts is noisy."
         add ""
-        add "dan    n  | med msd | med sr | med choke | med dp |   dev"
+        add "dan    n  | med msd | med sr | med choke | med dp |   dev | band rms"
 
-        for dan, group in rows |> Array.groupBy (fun (dan, _, _, _, _) -> dan) |> Array.sortBy fst do
-            let column (pick: float * float * float * float * float -> float) =
-                group |> Array.map pick |> median
+        for dan, group in rows |> Array.groupBy (fun (s: CalibrationSample) -> s.Dan) |> Array.sortBy fst do
+            let column (pick: CalibrationSample -> float) = group |> Array.map pick |> median
+            let dp_med = column (fun s -> s.Dp)
 
             add (
                 sprintf
-                    "%4.2f %4i | %7.2f | %6.2f | %9.1f | %6.2f | %+5.2f"
+                    "%4.2f %4i | %7.2f | %6.2f | %9.1f | %6.2f | %+5.2f | %8.2f"
                     dan
                     group.Length
-                    (column (fun (_, _, _, msd, _) -> msd))
-                    (column (fun (_, sr, _, _, _) -> sr))
-                    (column (fun (_, _, choke, _, _) -> choke))
-                    (column (fun (_, _, _, _, dp) -> dp))
-                    (column (fun (_, _, _, _, dp) -> dp) - dan - 0.5)
+                    (column (fun s -> s.Msd))
+                    (column (fun s -> s.Sr))
+                    (column (fun s -> s.Choke))
+                    dp_med
+                    (dp_med - dan - 0.5)
+                    (group |> Array.map dev_of |> rms_of)
             )
 
         add ""
 
-        let report (name: string, pick: float * float * float * float * float -> float) =
-            let points = rows |> Array.map (fun (dan, sr, choke, msd, dp) -> (pick (dan, sr, choke, msd, dp), dan))
+        let report (name: string, pick: CalibrationSample -> float) =
+            let points = rows |> Array.map (fun s -> (pick s, s.Dan))
             let a, b, rms = fit points
             add (sprintf "dan = %7.3f + %7.4f * %-5s  (rms %.2f dan, %i points)" a b name rms rows.Length)
 
@@ -173,25 +245,84 @@ module DanCalibration =
                         (num (ladder 18.0))
                 )
 
-        add ""
-        add "fits of official dan against each measurement (lower rms = better single-number predictor):"
-        report ("msd", fun (_, _, _, msd, _) -> msd)
-        report ("sr", fun (_, sr, _, _, _) -> sr)
-        report ("choke", fun (_, _, choke, _, _) -> choke)
+        add "fits of official dan against each measurement (lower rms = better single number predictor):"
+        report ("msd", fun s -> s.Msd)
+        report ("sr", fun s -> s.Sr)
+        report ("choke", fun s -> s.Choke)
         add ""
 
         if rows.Length > 0 then
-            let dev = rows |> Array.map (fun (dan, _, _, _, dp) -> dp - (dan + 0.5))
-            let dev_floor = rows |> Array.map (fun (dan, _, _, _, dp) -> dp - dan)
+            let dev = rows |> Array.map dev_of
+            add (sprintf "our dp minus band centre: mean %+.2f, rms %.2f dan over %i charts" (mean_of dev) (rms_of dev) rows.Length)
 
-            add (sprintf "our dp minus band centre: mean %+.2f, median %+.2f dan" (Array.average dev) (median dev))
+            let high = rows |> Array.filter (fun s -> s.Dan >= 11.0)
 
-            add (
-                sprintf
-                    "the same against the band floor: mean %+.2f, median %+.2f - that gap is the band convention, not an error"
-                    (Array.average dev_floor)
-                    (median dev_floor)
-            )
+            if high.Length > 0 then
+                let dev_high = high |> Array.map dev_of
+
+                add (
+                    sprintf
+                        "  restricted to dan 11 and up: mean %+.2f, rms %.2f dan over %i charts - this is the band that gets played"
+                        (mean_of dev_high)
+                        (rms_of dev_high)
+                        high.Length
+                )
+
+            if rows.Length >= 8 then
+                let mix_err, w_sr, w_choke, w_msd = best_mix rows
+
+                add (
+                    sprintf
+                        "best mix of the three opinions here: sr %.2f choke %.2f msd %.2f -> rms %.2f dan"
+                        w_sr
+                        w_choke
+                        w_msd
+                        mix_err
+                )
+
+                if high.Length >= 8 then
+                    let mix_err_high, h_sr, h_choke, h_msd = best_mix high
+
+                    add (
+                        sprintf
+                            "  the same for dan 11 and up: sr %.2f choke %.2f msd %.2f -> rms %.2f dan"
+                            h_sr
+                            h_choke
+                            h_msd
+                            mix_err_high
+                    )
+
+                // How much of the error is simply the chart sitting off its own band's typical MSD,
+                // i.e. the label being loose rather than us being wrong
+                let msd_off_band =
+                    rows
+                    |> Array.groupBy (fun s -> s.Dan)
+                    |> Array.collect (fun (_, group) ->
+                        let band_median = group |> Array.map (fun s -> s.Msd) |> median
+                        group |> Array.map (fun s -> s.Msd - band_median)
+                    )
+
+                let r = correlation msd_off_band dev
+
+                if not (Double.IsNaN r) then
+                    add (
+                        sprintf
+                            "%.0f%% of the squared error is the chart sitting off its own band's typical msd (corr %.2f) - that part is label scatter, not us"
+                            (100.0 * r * r)
+                            r
+                    )
+
+            let packs = rows |> Array.groupBy (fun s -> s.Pack) |> Array.sortBy fst
+
+            if packs.Length > 1 then
+                add "per pack, same labels from different packs - a gap here is the packs disagreeing, not us:"
+
+                for pack, group in packs do
+                    let d = group |> Array.map dev_of
+
+                    add (sprintf "  %-24s n=%3i mean %+5.2f rms %4.2f" pack group.Length (mean_of d) (rms_of d))
+
+            add (sprintf "the same against the band floor: mean %+.2f dan - that gap is the band convention, not an error" (mean_of (rows |> Array.map (fun s -> s.Dp - s.Dan))))
 
         let result = lines.ToArray()
         File.WriteAllLines(path, result)
@@ -206,7 +337,7 @@ module DanCalibration =
         let mutable written = 0
         let mutable labelled = 0
         let mutable skipped = 0
-        let fit_rows = ResizeArray<float * float * float * float * float>()
+        let samples = ResizeArray<CalibrationSample>()
 
         Logging.Info "Dan calibration: %i charts in library" metas.Length
 
@@ -283,7 +414,19 @@ module DanCalibration =
                                     labelled <- labelled + 1
 
                                     if meta.Keys = 4 && not result.IsLn && d.HasMsd then
-                                        fit_rows.Add((dan, d.RawSr, d.ChokeNps, d.MsdOverall, d.FinalDp))
+                                        samples.Add(
+                                            {
+                                                Dan = dan
+                                                Sr = d.RawSr
+                                                Choke = d.ChokeNps
+                                                Msd = d.MsdOverall
+                                                DpSr = d.DpSr
+                                                DpChoke = d.DpChoke
+                                                DpMsd = d.DpMsd
+                                                Dp = d.FinalDp
+                                                Pack = pack_of meta.Title
+                                            }
+                                        )
                                 | None -> ()
                             | None -> skipped <- skipped + 1
                         | None -> skipped <- skipped + 1
@@ -304,7 +447,7 @@ module DanCalibration =
             skipped
             path
 
-        let summary_lines = write_summary summary (seen, written, labelled) (fit_rows.ToArray())
+        let summary_lines = write_summary summary (seen, written, labelled) (samples.ToArray())
 
         for line in summary_lines do
             Logging.Info "Dan calibration: %s" line
