@@ -32,6 +32,8 @@ type DanDebug =
         MsdError: string
         HasBio: bool
         LnRatio: float
+        JackDensity: float
+        JumpRatio: float
         DpSr: float
         DpChoke: float
         DpMsd: float

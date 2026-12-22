@@ -340,12 +340,15 @@ module Isor =
             "jack"
         elif fam.Contains("tech") || fam.Contains("ln") then
             "tech"
-        elif jack_density >= JD_JACK_THR then
-            "jack"
         elif fam = "stream" || fam = "speed" then
             if jump_ratio >= STREAM_STAM_THR then "stamina" else "speed"
         elif fam = "chordstream" || fam = "stamina" then
             if jump_ratio >= STAM_FAM_THR then "stamina" else "speed"
+        else if jack_density >= JD_JACK_THR then
+            // Only a tie-breaker: at high note densities a plain stream puts most of its
+            // same-column pairs inside 120ms, so this can't be allowed to override a verdict the
+            // classifier actually made
+            "jack"
         else if jump_ratio >= HYBRID_STAM_THR then
             "stamina"
         else
@@ -603,6 +606,8 @@ module Isor =
                 MsdError = if has_msd then "" else Msd.last_failure ()
                 HasBio = bio.IsSome
                 LnRatio = Math.Round(ln_ratio, 4)
+                JackDensity = Math.Round(features.JackDensity, 3)
+                JumpRatio = Math.Round(features.JumpRatio, 3)
                 DpSr = Math.Round(dp_sr, 2)
                 DpChoke = Math.Round(dp_choke, 2)
                 DpMsd = Math.Round(dp_msd, 2)

@@ -152,6 +152,7 @@
     <Compile Include="Features\Score\ScoreScreenHelpers.fs" />
     <Compile Include="Features\Score\TopBanner.fs" />
 <Compile Include="Features\LevelSelect\Info\MinaCalcRating.fs" />
+    <Compile Include="Features\LevelSelect\Info\DanCalibration.fs" />
     <Compile Include="Features\Score\Sidebar.fs" />
     <Compile Include="Features\Score\SessionScore.fs" />
     <Compile Include="Features\Score\Graph.fs" />

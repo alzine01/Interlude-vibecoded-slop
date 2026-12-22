@@ -97,6 +97,10 @@ type GameplayPage() =
         PageSetting(%"gameplay.dancalc.debug", Checkbox options.DanCalcDebug)
             .Help(Help.Info("gameplay.dancalc.debug"))
 
+    static member DanCalibrate() : PageButton =
+        PageButton(%"gameplay.dancalc.calibration", fun () -> Interlude.Features.LevelSelect.DanCalibration.start ())
+            .Help(Help.Info("gameplay.dancalc.calibration"))
+
     override this.Content() : Widget =
         let preview = new SkinPreview(SkinPreview.RIGHT_HAND_SIDE(0.35f).TranslateY(200.0f))
         this.DisposeOnDestroy(preview)
@@ -118,11 +122,12 @@ type GameplayPage() =
                     GameplayPage.Pacemaker().Pos(20),
                     GameplayPage.Keybinds().Pos(23),
                     GameplayPage.DanCalcEnabled().Pos(26),
-                    GameplayPage.DanCalcDebug().Pos(28).Conditional(options.DanCalcEnabled.Get)
+                    GameplayPage.DanCalcDebug().Pos(28).Conditional(options.DanCalcEnabled.Get),
+                    GameplayPage.DanCalibrate().Pos(30).Conditional(options.DanCalcEnabled.Get)
                 )
 
         let scroll =
-            TallPageContent.Create(30, settings)
+            TallPageContent.Create(32, settings)
             |> ScrollContainer
             |> _.Position(Position.Shrink(PAGE_MARGIN_X, PAGE_MARGIN_Y).SliceL(PAGE_ITEM_WIDTH))
 
