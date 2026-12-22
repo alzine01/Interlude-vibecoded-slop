@@ -15,12 +15,14 @@ type StatsPage() =
     let session_stats = SessionsTab()
     let all_time_stats = OverallTab.Create()
     let leaderboards = LeaderboardsTab.Create()
+    let skill_chart = SkillChartTab()
 
     let tab_options: (Widget * string * (unit -> bool)) array =
         [|
             session_stats, %"stats.sessions", K false
             all_time_stats, %"stats.overall", K false
             leaderboards, %"stats.leaderboard", fun () -> Network.status <> Network.LoggedIn
+            skill_chart, %"stats.skillchart", K false
         |]
 
     override this.Header() : Widget =

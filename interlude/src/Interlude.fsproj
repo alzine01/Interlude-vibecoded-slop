@@ -193,6 +193,8 @@
     <Compile Include="Features\Stats\Leaderboards\Keymodes.fs" />
     <Compile Include="Features\Stats\Leaderboards\Activity.fs" />
     <Compile Include="Features\Stats\Leaderboards\Leaderboards.fs" />
+    <Compile Include="Features\Stats\SkillChart\PlayerRating.fs" />
+    <Compile Include="Features\Stats\SkillChart\SkillChart.fs" />
     <Compile Include="Features\Stats\StatsPage.fs" />
     <Compile Include="Features\Play\StartOverlay.fs" />
     <Compile Include="Features\Play\FailOverlay.fs" />
@@ -304,7 +306,6 @@
     
     <Compile Include="Features\LevelSelect\Info\GameplayInfo.fs" />
     <Compile Include="Features\LevelSelect\Info\Patterns.fs" />
-    <Compile Include="Features\LevelSelect\PlayerRating.fs" />
     <Compile Include="Features\LevelSelect\SkillsetsPage.fs" />
     <Compile Include="Features\LevelSelect\Info\InfoPanel.fs" />
     <Compile Include="Features\LevelSelect\LevelSelectScreen.fs" />

@@ -1,4 +1,4 @@
-namespace Interlude.Features.LevelSelect
+namespace Interlude.Features.Stats
 
 open System
 open System.Collections.Generic
@@ -14,6 +14,7 @@ open Prelude.Gameplay.Rulesets
 open Prelude.Gameplay.Scoring
 open Prelude.Mods
 open Interlude.Content
+open Interlude.Features.LevelSelect
 
 /// Etterna's player ratings, ported from `ScoreManager::CalcPlayerRating` and MinaCalc's
 /// `aggregate_skill`. Every skillset rating is an aggregation of the skillset SSRs of your scores,
