@@ -172,6 +172,9 @@ module Isor =
     let private BPM_K = 0.08
     let private BPM_X0 = 200.0
     let private CHORD_GAIN = 0.35
+    let private ALPHABETA_LOW = 9.3
+    let private ALPHABETA_HIGH = 13.3
+    let private ALPHABETA_K = 6.0
     let private CHORD_K = 25.0
     let private CHORD_X0 = 0.12
     let private BURST_GAIN = 0.08
@@ -327,12 +330,13 @@ module Isor =
                 JackBurstDensity = Math.Round(float jack_burst / float (max notes.Length 1), 3)
             }
 
-    let private skillset_key
-        (family: string, jbar_max: float, jump_ratio: float, jack_density: float)
-        : string =
+    /// Which skillset's ruler a chart is measured against. The choice follows the classifier and the
+    /// chart's jack density; a chart is no longer re-routed to the jack ruler just for having a high
+    /// jack strain, since that turned a 465 BPM stream into a jack chart and moved it 0.75 dan.
+    let private skillset_key (family: string, jump_ratio: float, jack_density: float) : string =
         let fam = family.ToLowerInvariant()
 
-        if fam.Contains("jack") || jbar_max > 55.0 then
+        if fam.Contains("jack") then
             "jack"
         elif fam.Contains("tech") || fam.Contains("ln") then
             "tech"
@@ -416,7 +420,7 @@ module Isor =
         let mod_sr = raw_sr * (1.0 + delta_burst + delta_jack + delta_bpm - delta_fatigue)
 
         let sk_key =
-            skillset_key (family, jbar_max, features.JumpRatio, features.JackDensity)
+            skillset_key (family, features.JumpRatio, features.JackDensity)
 
         let sr_means =
             SKILLSET_SR_MEANS
@@ -443,9 +447,12 @@ module Isor =
         if has_msd then
             let choke_flat = sigmoid (13.0 - choke_nps, 1.0, 0.0)
             let sr_signal = sigmoid (raw_sr - 3.0, 2.0, 0.0)
-            w_sr <- min 0.80 (0.50 + 0.25 * choke_flat * sr_signal)
+            // The strain SR keeps at most half the vote - it is the least validated of the three
+            // opinions, and it used to be able to take 80% of it. MSD, which is Etterna's own, gets
+            // the room that frees up, and more of it when SR and choke disagree.
+            w_sr <- min 0.50 (0.40 + 0.10 * choke_flat * sr_signal)
             let disagree = sigmoid (abs (dp_sr - dp_choke) - 1.2, 2.0, 0.0)
-            w_msd <- min 0.35 (0.20 + 0.15 * disagree)
+            w_msd <- min 0.45 (0.25 + 0.20 * disagree)
             w_choke <- max 0.05 (1.0 - w_sr - w_msd)
             let total = w_sr + w_choke + w_msd
             w_sr <- w_sr / total
@@ -458,20 +465,31 @@ module Isor =
 
         let mutable combined = w_sr * dp_sr + w_choke * dp_choke + w_msd * dp_msd
 
-        if combined <= 4.5 && choke_nps < 18.0 then
+        // Eased in rather than switched on at exactly 4.5
+        let damp_window = 1.0 - sigmoid (combined - 4.5, 6.0, 0.0)
+
+        if damp_window > 0.001 && choke_nps < 18.0 then
             let low_density = sigmoid (16.0 - choke_nps, 0.5, 2.0)
-            let damped = combined - DAMP_GAIN * low_density * max 0.0 (combined - 1.5)
+            let damped = combined - DAMP_GAIN * damp_window * low_density * max 0.0 (combined - 1.5)
             combined <- max 1.0 damped
 
         let hand_ratio = features.HandRatio
 
-        if combined >= 9.8 && combined <= 12.8 then
+        // The alpha/beta lift used to switch on at 9.8 and off at 12.8, so two charts a hundredth of
+        // a dan apart could land a tier apart. Same lift, eased over ~0.7 either side of the band.
+        let alphabeta_window =
+            sigmoid (combined - ALPHABETA_LOW, ALPHABETA_K, 0.0)
+            * (1.0 - sigmoid (combined - ALPHABETA_HIGH, ALPHABETA_K, 0.0))
+
+        if alphabeta_window > 0.001 then
             let alpha_signal = sigmoid (choke_nps, 3.0, 25.2) * sigmoid (hand_ratio, 20.0, 0.15)
-            combined <- combined + 0.20 * alpha_signal
             let beta_signal = sigmoid (choke_nps, 3.0, 27.2)
-            combined <- combined + 0.25 * beta_signal
             let chord_signal = sigmoid (hand_ratio, CHORD_K, CHORD_X0) - 0.5
-            combined <- combined + CHORD_GAIN * chord_signal
+
+            combined <-
+                combined
+                + alphabeta_window
+                  * (0.20 * alpha_signal + 0.25 * beta_signal + CHORD_GAIN * chord_signal)
 
         let triang_dp = Math.Round(combined, 2)
 
