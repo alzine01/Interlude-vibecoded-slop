@@ -185,7 +185,14 @@ type private SkillsetDisplay() =
             | Some value -> sprintf "%.2f" value
             | None -> "--"
 
-        number 1 msd_text (%"levelselect.skillsets.msd") Colors.white (Colors.shadow_2)
+        number
+            1
+            msd_text
+            (%"levelselect.skillsets.msd")
+            Colors.white
+            (match msd with
+             | Some value -> Difficulty.msd_color value
+             | None -> Colors.shadow_2)
 
         number 2 dan_label (%"levelselect.skillsets.dan") dan_accent Colors.shadow_2
 
@@ -225,14 +232,16 @@ type private SkillsetDisplay() =
 
                 Render.rect track (Colors.white.O1)
 
+                // Skillset values are MSD numbers, so they use Etterna's MSD colouring rather than
+                // Interlude's own difficulty colouring
                 let filled = track.SliceL(track.Width * min 1.0f (value / strongest))
-                Render.rect filled (Difficulty.color value)
+                Render.rect filled (Difficulty.msd_color value)
 
                 Text.fill_b(
                     Style.font,
                     sprintf "%.2f" value,
                     Rect.FromSize(track.Right + 16.0f, text_y, 120.0f, label_height),
-                    (Colors.white, Difficulty.color value),
+                    (Colors.white, Difficulty.msd_color value),
                     Alignment.RIGHT
                 )
         elif note <> "" then

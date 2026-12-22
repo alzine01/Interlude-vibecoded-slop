@@ -30,6 +30,17 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
     let mutable dan_label = "--"
     let mutable msd_label = "MSD --"
     let mutable ssr_label = "SSR --"
+
+    // The MSD and SSR readouts are coloured with Etterna's own MSD colouring, so they never get
+    // confused with Interlude's difficulty colouring, which stays on the star ratings
+    let mutable msd_value: float32 option = None
+    let mutable ssr_value: float32 option = None
+
+    let msd_accent (value: float32 option) =
+        match value with
+        | Some value -> Difficulty.msd_color value
+        | None -> Colors.shadow_2
+
     let mutable dan_accent = Color.White
     let mutable dan_generation = 0
 
@@ -90,18 +101,23 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                         (if ssr_goal > 0.965 then "above Etterna's cap, clamped by minacalc" else "capped at 0.965")
 
                     msd_label <- sprintf "MSD %.1f" scores.Overall
-                    ssr_label <-
-                        if score_info.IsFailed || ssr_goal <= 0.0 || scores.SsrOverall <= 0.0f then
-                            "SSR --"
-                        else
-                            sprintf "SSR %.1f" scores.SsrOverall
+                    msd_value <- Some scores.Overall
+
+                    if score_info.IsFailed || ssr_goal <= 0.0 || scores.SsrOverall <= 0.0f then
+                        ssr_label <- "SSR --"
+                        ssr_value <- None
+                    else
+                        ssr_label <- sprintf "SSR %.1f" scores.SsrOverall
+                        ssr_value <- Some scores.SsrOverall
                 | None ->
                     msd_label <-
                         match fallback_msd with
                         | Some msd -> sprintf "MSD %.1f" msd
                         | None -> "MSD --"
 
-                    ssr_label <- "SSR --")
+                    msd_value <- fallback_msd
+                    ssr_label <- "SSR --"
+                    ssr_value <- None)
         }
         |> Async.Start
 
@@ -165,7 +181,7 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                     .Align(Alignment.LEFT)
                     .Position(metrics.SlicePercentL(0.2f).SliceT(40.0f)),
                 Text(fun () -> msd_label)
-                    .Color(Colors.white, Difficulty.color score_info.Rating.Overall)
+                    .Color(fun () -> (Colors.white, msd_accent msd_value))
                     .Align(Alignment.LEFT)
                     .Position(metrics.SlicePercentL(0.2f).SliceB(40.0f)),
                 Text(fun () -> sprintf "%s %.2f" Icons.STAR score_info.Performance)
@@ -173,7 +189,7 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                     .Align(Alignment.CENTER)
                     .Position(metrics.SlicePercentR(0.25f).SliceT(40.0f)),
                 Text(fun () -> ssr_label)
-                    .Color(Colors.text_subheading)
+                    .Color(fun () -> (Colors.white, msd_accent ssr_value))
                     .Align(Alignment.CENTER)
                     .Position(metrics.SlicePercentR(0.25f).SliceB(40.0f)),
                 Text(fun () -> dan_label)
@@ -191,7 +207,7 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                     .Align(Alignment.LEFT)
                     .Position(metrics.SlicePercentL(0.25f).SliceT(40.0f)),
                 Text(fun () -> msd_label)
-                    .Color(Colors.white, Difficulty.color score_info.Rating.Overall)
+                    .Color(fun () -> (Colors.white, msd_accent msd_value))
                     .Align(Alignment.LEFT)
                     .Position(metrics.SlicePercentL(0.25f).SliceB(40.0f)),
                 Text(fun () -> sprintf "%s %.2f" Icons.STAR score_info.Performance)
@@ -199,7 +215,7 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                     .Align(Alignment.CENTER)
                     .Position(metrics.SlicePercentR(0.25f).SliceT(40.0f)),
                 Text(fun () -> ssr_label)
-                    .Color(Colors.text_subheading)
+                    .Color(fun () -> (Colors.white, msd_accent ssr_value))
                     .Align(Alignment.CENTER)
                     .Position(metrics.SlicePercentR(0.25f).SliceB(40.0f)),
                 Text(fun () -> sprintf "%ix" score_info.Scoring.BestCombo)

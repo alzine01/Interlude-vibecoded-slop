@@ -6,6 +6,7 @@ open Percyqaz.Flux.UI
 open Percyqaz.Flux.Graphics
 open Percyqaz.Flux.Input
 open Prelude
+open Prelude.Calculator
 open Interlude.UI
 
 /// A small flat button, in the same style as the rest of the stats cards
@@ -44,11 +45,16 @@ type private SkillChartRating() =
 
         line 12.0f %"stats.skillchart.overall"
 
+        // Every MSD/SSR number here is coloured with Etterna's MSD colouring, not with Interlude's
+        // difficulty colouring, so the two scales never look alike
+        let overall_accent =
+            if overall > 0.0f then Difficulty.msd_color overall else Colors.white
+
         Text.fill_b(
             Style.font,
             sprintf "%.2f" overall,
             Rect.FromSize(left, bounds.Top + 34.0f, width, 86.0f),
-            Colors.text,
+            (overall_accent, Colors.shadow_2),
             Alignment.LEFT
         )
 
@@ -68,10 +74,20 @@ type private SkillChartRating() =
                 Array.zip PlayerRating.SKILLSETS s.Skillsets
                 |> Array.sortByDescending snd
                 |> Array.tryHead
-                |> Option.map (fun (name, value) -> sprintf "%s: %s %.2f" (%"stats.skillchart.highest") name value)
+                |> Option.map (fun (name, value) ->
+                    sprintf "%s: %s %.2f" (%"stats.skillchart.highest") name value, value)
             | _ -> None
 
-        line 148.0f (defaultArg strongest "")
+        match strongest with
+        | Some (text, value) ->
+            Text.fill_b(
+                Style.font,
+                text,
+                Rect.FromSize(left, bounds.Top + 148.0f, width, 26.0f),
+                (Difficulty.msd_color value, Colors.shadow_2),
+                Alignment.LEFT
+            )
+        | None -> ()
 
         let progress =
             match state with
@@ -88,7 +104,7 @@ type private SkillChartRating() =
         let bar_bounds = Rect.FromSize(left, bounds.Bottom - 45.0f, width, 30.0f)
         Render.rect (bar_bounds.Translate(0.0f, 8.0f)) Colors.black
         Render.rect bar_bounds !*Palette.DARKER
-        Render.rect (bar_bounds.SlicePercentL(min 1.0f (overall / 100.0f))) !*Palette.ACCENT
+        Render.rect (bar_bounds.SlicePercentL(min 1.0f (overall / 100.0f))) overall_accent
 
         match progress with
         | Some (fraction, _) ->
@@ -261,13 +277,15 @@ type private SkillChartBars() =
                     Rect.FromSize(track_left, row_top + row_height * 0.5f - bar_height * 0.5f, track_width, bar_height)
 
                 Render.rect track !*Palette.DARKER
-                Render.rect (track.SlicePercentL(min 1.0f (value / strongest))) !*Palette.ACCENT
+
+                let accent = Difficulty.msd_color value
+                Render.rect (track.SlicePercentL(min 1.0f (value / strongest))) accent
 
                 Text.fill_b(
                     Style.font,
                     sprintf "%.2f" value,
                     Rect.FromSize(track.Right + 20.0f, text_y, 100.0f, label_height),
-                    Colors.text,
+                    (accent, Colors.shadow_2),
                     Alignment.RIGHT
                 )
         | _ ->
@@ -380,7 +398,7 @@ type private SkillChartTopScores() =
                         Style.font,
                         sprintf "%.2f" entry.Values.[filter.Value],
                         Rect.FromSize(left + width - 120.0f, row_y, 120.0f, ROW_HEIGHT),
-                        Colors.text,
+                        (Difficulty.msd_color entry.Values.[filter.Value], Colors.shadow_2),
                         Alignment.RIGHT
                     )
 

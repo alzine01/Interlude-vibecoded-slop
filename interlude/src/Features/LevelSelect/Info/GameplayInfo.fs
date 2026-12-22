@@ -27,6 +27,7 @@ type GameplayInfo() =
     let mutable mod_status = ModStatus.Ranked
     let mutable dan_label = "--"
     let mutable msd_label = "MSD --"
+    let mutable msd_value: float32 option = None
     let mutable dan_debug = ""
     let mutable dan_accent = Color.White
     let mutable dan_debug_on = options.DanCalcDebug.Value
@@ -38,6 +39,7 @@ type GameplayInfo() =
         dan_debug <- ""
         dan_accent <- Color.White
         msd_label <- "MSD --"
+        msd_value <- None
         let generation = Interlocked.Increment(&dan_generation)
         let rate = SelectedChart.rate.Value
         let mods_for_dan = Map.remove "mirror" SelectedChart.selected_mods.Value
@@ -51,7 +53,9 @@ type GameplayInfo() =
                         msd_label <-
                             match msd with
                             | Some msd -> sprintf "MSD %.2f" msd
-                            | None -> "MSD --")
+                            | None -> "MSD --"
+
+                        msd_value <- msd)
             }
             |> Async.Start
         else
@@ -84,6 +88,8 @@ type GameplayInfo() =
                             match msd with
                             | Some msd -> sprintf "MSD %.2f" msd
                             | None -> "MSD --"
+
+                        msd_value <- msd
 
                         match result with
                         | Some dan ->
@@ -182,6 +188,12 @@ type GameplayInfo() =
         let icon_infos = this.Bounds.SliceT(155.0f, 70.0f).ShrinkX(15.0f)
         let stars = sprintf "%s %.2f" Icons.STAR rating
 
+        // MSD gets Etterna's own MSD colouring, the star rating keeps Interlude's difficulty colour
+        let msd_accent =
+            match msd_value with
+            | Some msd -> Difficulty.msd_color msd
+            | None -> Colors.shadow_2
+
         if options.DanCalcEnabled.Value then
             let col_w = icon_infos.Width * 0.22f
             let rating_bounds = icon_infos.SliceL(col_w)
@@ -198,7 +210,7 @@ type GameplayInfo() =
                 Style.font,
                 msd_label,
                 rating_bounds.SliceB(35.0f),
-                (Colors.white, Difficulty.color rating),
+                (Colors.white, msd_accent),
                 Alignment.LEFT
             )
 
@@ -237,7 +249,7 @@ type GameplayInfo() =
                 Style.font,
                 msd_label,
                 rating_bounds.SliceB(35.0f),
-                (Colors.white, Difficulty.color rating),
+                (Colors.white, msd_accent),
                 Alignment.LEFT
             )
 

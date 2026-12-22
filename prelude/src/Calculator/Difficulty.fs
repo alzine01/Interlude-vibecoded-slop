@@ -66,3 +66,29 @@ module Difficulty =
         let blue = int(rating * 0.1f * 255.0f - 255.0f) |> min 255 |> max 0
 
         Color.FromArgb(red, green, blue)
+
+    /// Etterna's colouring for MSD and SSR values, taken from its theme's `byMSD`:
+    /// `HSV(max(95 - (msd / 40) * 150, -50), 0.9, 0.9)`. Hue falls from a yellow-green at 0 through
+    /// yellow, orange and red, bottoming out in magenta at 40 and beyond.
+    /// This is deliberately separate from `color`, which is Interlude's own difficulty colouring.
+    let msd_color (msd: float32) : Color =
+        let hue = ((max (95.0 - (float msd / 40.0) * 150.0) -50.0) % 360.0 + 360.0) % 360.0
+        let saturation = 0.9
+        let value = 0.9
+        let h = hue / 60.0
+        let sector = int (Math.Floor h)
+        let f = h - float sector
+        let p = value * (1.0 - saturation)
+        let q = value * (1.0 - saturation * f)
+        let t = value * (1.0 - saturation * (1.0 - f))
+
+        let red, green, blue =
+            match sector with
+            | 0 -> value, t, p
+            | 1 -> q, value, p
+            | 2 -> p, value, t
+            | 3 -> p, q, value
+            | 4 -> t, p, value
+            | _ -> value, p, q
+
+        Color.FromArgb(255, int (red * 255.0), int (green * 255.0), int (blue * 255.0))
