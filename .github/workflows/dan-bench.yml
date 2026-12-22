@@ -69,10 +69,15 @@ jobs:
             # Workflow logs and artifacts live behind storage that an automated agent may not be
             # able to reach, but check-run annotations are readable through the API. Emit the
             # results as notices so the numbers can always be retrieved programmatically.
-            foreach ($line in Get-Content dan-bench.log | Select-Object -First 45) {
-              $msg = $line.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
-              if ($msg.Trim()) { Write-Host "::notice::$msg" }
-            }
+            $lines = Get-Content dan-bench.log
+            $mark = $lines | Select-String -Pattern '=== dan-bench' | Select-Object -First 1
+
+            if ($null -ne $mark) { $block = $lines[($mark.LineNumber - 1)..($lines.Count - 1)] }
+            else { $block = $lines | Select-Object -Last 40 }
+
+            $msg = ($block -join "`n").Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+            Write-Host "::notice::$msg"
+            if (Test-Path dan-bench-results.csv) { Write-Host "::notice::results csv rows: $((Get-Content dan-bench-results.csv).Count)" }
           }
 
       - name: Upload results
