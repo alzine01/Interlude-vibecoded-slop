@@ -43,6 +43,55 @@ module PlayerRating =
             NoBridge: bool
         }
 
+    /// The complementary error function, by the Chebyshev expansion MinaCalc's maths ends up needing.
+    /// .NET's `Math` has no `Erfc`, and this agrees with the real one to within 2e-14.
+    let private erfc (x: float) : float =
+        let coefficients =
+            [|
+                -1.3026537197817094
+                6.4196979235649026e-1
+                1.9476473204185836e-2
+                -9.561514786808631e-3
+                -9.46595344482036e-4
+                3.66839497852761e-4
+                4.2523324806907e-5
+                -2.0278578112534e-5
+                -1.624290004647e-6
+                1.303655835580e-6
+                1.5626441722e-8
+                -8.5238095915e-8
+                6.529054439e-9
+                5.059343495e-9
+                -9.91364156e-10
+                -2.27365122e-10
+                9.6467911e-11
+                2.394038e-12
+                -6.886027e-12
+                8.94487e-13
+                3.13092e-13
+                -1.12708e-13
+                3.81e-16
+                7.106e-15
+                -1.523e-15
+                -9.4e-17
+                1.21e-16
+                -2.8e-17
+            |]
+
+        let z = abs x
+        let t = 2.0 / (2.0 + z)
+        let ty = 4.0 * t - 2.0
+        let mutable d = 0.0
+        let mutable dd = 0.0
+
+        for j in coefficients.Length - 1 .. -1 .. 1 do
+            let tmp = d
+            d <- ty * d - dd + coefficients.[j]
+            dd <- tmp
+
+        let result = t * Math.Exp(-z * z + 0.5 * (coefficients.[0] + ty * d) - dd)
+        if x >= 0.0 then result else 2.0 - result
+
     /// MinaCalc's `aggregate_skill`, unchanged: `values` must be sorted, the two multipliers are the
     /// constants Etterna passes for skillset ratings (0.1 and 1.05)
     let aggregate_skill (values: float32 array) (delta_multiplier: double) (result_multiplier: float32) : float32 =
@@ -58,7 +107,7 @@ module PlayerRating =
                 sum <- 0.0
 
                 for value in values do
-                    sum <- sum + max 0.0 (2.0 / Math.Erfc(delta_multiplier * (float value - rating)) - 2.0)
+                    sum <- sum + max 0.0 (2.0 / erfc (delta_multiplier * (float value - rating)) - 2.0)
 
                 searching <- Math.Pow(2.0, rating * 0.1) < sum
 
