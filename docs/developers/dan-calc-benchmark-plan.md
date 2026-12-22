@@ -1,6 +1,6 @@
 # Dan calculator — benchmark plan
 
-Status: agreed direction, stage 0 not started.
+Status: stage 0 done (baseline), stage 1 done (all three local divergences validated).
 
 ## Why
 
@@ -32,6 +32,49 @@ candidate for the benchmark to overrule.
 | learned ridge layer | `APPLY_LEARNED_LAYERS = false` | on, 236 KB model |
 | tables (`sr_means`, choke, MSD) | hand-tuned, older | re-tuned (jack ε 9.13 vs our 8.76) |
 | rice model | absent | 2.4 MB trees/kernels |
+
+## Results so far
+
+### Stage 0 - baseline (our engine as shipped in `testing27`)
+
+1389 of 1397 labelled charts analysed (99.4 % coverage, 8 charts fail to convert).
+
+| region | n | MAE | RMSE | exact (<=0.20) | close | bias |
+| --- | --- | --- | --- | --- | --- | --- |
+| all | 1389 | 0.5548 | 0.6844 | 17.8 % | 51.5 % | +0.388 |
+| tiers 11-17 | 1181 | 0.5142 | 0.6072 | 17.7 % | 53.5 % | +0.409 |
+| tiers 13-15 | 1009 | 0.4848 | 0.5630 | 18.1 % | 56.3 % | +0.417 |
+
+Upstream ISOR 3.3 reports 0.1722 MAE / 71.89 % exact on tiers 11-17. We are ~3x worse in MAE and
+~4x worse in exact rate, with a systematic **+0.4 dan bias** that grows with tier (+0.20 at tier 11,
++0.38 at 13, +0.55 at 15, +0.57 at 17). The same engine reads +0.06 against REFORM's labels, so the
+two label sets disagree by roughly 0.35 dan on this population - which is exactly the Mario Paint
+discrepancy (+0.29) seen on the comparison site.
+
+Worst areas: LN charts (MAE 0.82, bias -0.15, four of the five largest misses), the `course` pattern
+(bias +0.90), and tiers 15-17 where exact rate falls to 5-8 %.
+
+### Stage 1 - our three local divergences (1181 charts, tiers 11-17)
+
+| configuration | MAE | exact | bias |
+| --- | --- | --- | --- |
+| alpha/beta window 9.8-12.8 k=8 (upstream) | 0.5098 | 18.1 % | +0.404 |
+| **as shipped** | **0.5142** | **17.7 %** | **+0.409** |
+| SR/MSD weights as upstream (0.50/0.80, 0.20/0.35) | 0.5246 | 16.7 % | +0.428 |
+| jack density as a full rescue (upstream) | 0.5373 | 15.8 % | +0.440 |
+| all three upstream | 0.5476 | 14.2 % | +0.460 |
+
+Conclusions:
+
+- **Removing the jack density rescue was right.** Restoring upstream's behaviour is the worst single
+  change, and it gets worse when combined. `testing24` is confirmed on 1181 charts.
+- **Our weight caps beat upstream's** in our engine (0.5142 vs 0.5246). Their caps are co-tuned with
+  the rice model and the learned corrector that we do not have; transplanting them alone hurts. This
+  is the "partial sync is a trap" warning, now measured.
+- The alpha/beta window difference is 0.004 MAE and 0.4 points of exact rate, against a standard
+  error of ~0.018 MAE at n=1181. Not significant; keeping ours.
+- Therefore **tuning is not where the 3x gap lives**. It has to be the structural pieces we lack:
+  the learned ridge corrector, the rice model, and the per-skillset mixing arithmetic.
 
 ## Stages
 
