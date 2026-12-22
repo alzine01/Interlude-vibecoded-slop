@@ -31,9 +31,9 @@ module Msd =
     /// MinaCalc bridge here). Preferred over the bundled msd.exe: it is the current version of
     /// MinaCalc, it is told the score goal explicitly, it rates natively at any rate and it answers
     /// for 6K charts too. The exe stays as the fallback for builds without the bridge.
-    let mutable private provider: (Rate -> NoteData -> MsdScores option) option = None
+    let private bridge: (Rate -> NoteData -> MsdScores option) option ref = ref None
 
-    let set_provider (fn: (Rate -> NoteData -> MsdScores option) option) : unit = provider <- fn
+    let set_provider (fn: (Rate -> NoteData -> MsdScores option) option) : unit = bridge.Value <- fn
 
     let last_failure () : string = last_error
 
@@ -81,10 +81,10 @@ module Msd =
             set_error (sprintf "msd.exe not found; tried: %s" (String.Join(" | ", candidate_paths ())))
             None
 
-    let is_available () : bool = provider.IsSome || find_exe().IsSome
+    let is_available () : bool = bridge.Value.IsSome || find_exe().IsSome
 
     let private from_provider (rate: Rate, note_data: NoteData) : MsdScores option =
-        match provider with
+        match bridge.Value with
         | None -> None
         | Some fn ->
             try
