@@ -113,7 +113,13 @@ type private SkillChartProfilePanel() =
             let options =
                 names
                 |> Array.map (fun name ->
-                    name, (if name = SkillChartView.LIVE then %"stats.skillchart.profiles.live" else name))
+                    let label =
+                        if name = SkillChartView.LIVE then
+                            %"stats.skillchart.profiles.live"
+                        else
+                            name
+
+                    name, Icons.CHEVRON_LEFT + "    " + label + "    " + Icons.CHEVRON_RIGHT)
 
             selector_host.Current <- Selector(options, SkillChartView.selected) :> Widget
 
@@ -140,6 +146,10 @@ type private SkillChartProfilePanel() =
             Colors.text_subheading,
             Alignment.LEFT
         )
+
+        // the switcher sits in a dark row so it reads as something you can cycle through
+        if selector_host.Bounds.Height > 0.0f then
+            Render.rect (selector_host.Bounds.Expand(10.0f, 6.0f)) !*Palette.DARKER
 
         let hint =
             if SkillChartView.is_live () then
@@ -169,14 +179,16 @@ type private SkillChartProfilePanel() =
         SkillChartView.refresh()
         rebuild()
 
+        let delete_button = CardButton(%"stats.skillchart.profiles.delete", SkillChartView.delete_current)
+        delete_button.Disabled <- (fun () -> SkillChartView.is_live())
+
         this.Add(
-            selector_host.Position(Position.SliceT(50.0f).ShrinkT(62.0f).ShrinkX(20.0f)),
+            selector_host.Position(Position.ShrinkT(62.0f).SliceT(50.0f).ShrinkX(20.0f)),
 
             CardButton(%"stats.skillchart.profiles.save", new_profile)
                 .Position(Position.SliceB(46.0f).ShrinkX(20.0f).SlicePercentL(0.48f)),
 
-            CardButton(%"stats.skillchart.profiles.delete", SkillChartView.delete_current)
-                .Position(Position.SliceB(46.0f).ShrinkX(20.0f).ShrinkPercentL(0.52f))
+            delete_button.Position(Position.SliceB(46.0f).ShrinkX(20.0f).ShrinkPercentL(0.52f))
         )
 
         base.Init(parent)
@@ -274,6 +286,14 @@ type private SkillChartTopScores() =
     let filter = Setting.simple 0
     let mutable scroll = 0.0f
 
+    let filter_selector =
+        Array.append
+            [| 0, %"stats.skillchart.overall" |]
+            (PlayerRating.SKILLSETS |> Array.mapi (fun i name -> i + 1, name))
+        |> Array.map (fun (value, label) ->
+            value, Icons.CHEVRON_LEFT + "    " + label + "    " + Icons.CHEVRON_RIGHT)
+        |> fun options -> Selector(options, filter)
+
     let ROW_HEIGHT = 24.0f
     let HEADER_HEIGHT = 56.0f
 
@@ -300,6 +320,10 @@ type private SkillChartTopScores() =
             Colors.text_subheading,
             Alignment.LEFT
         )
+
+        // the skillset switcher gets the same dark row as the profile one
+        if filter_selector.Bounds.Height > 0.0f then
+            Render.rect (filter_selector.Bounds.Expand(10.0f, 3.0f)) !*Palette.DARKER
 
         let rows_area_top = bounds.Top + HEADER_HEIGHT
         let visible = visible_rows bounds.Height
@@ -363,14 +387,10 @@ type private SkillChartTopScores() =
         base.Draw()
 
     override this.Init(parent: Widget) : unit =
-        let options =
-            Array.append
-                [| 0, %"stats.skillchart.overall" |]
-                (PlayerRating.SKILLSETS |> Array.mapi (fun i name -> i + 1, name))
-
         this.Add(
-            Selector(options, filter)
-                .Position(Position.SliceT(40.0f).ShrinkT(8.0f).ShrinkPercentL(0.55f).ShrinkR(20.0f))
+            filter_selector.Position(
+                Position.ShrinkT(8.0f).SliceT(40.0f).ShrinkPercentL(0.55f).ShrinkR(20.0f)
+            )
         )
 
         base.Init(parent)
