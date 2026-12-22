@@ -149,6 +149,9 @@ module BeatmapFilters =
     let private hardest (beatmaps: MinoBeatmap array) : float =
         beatmaps |> Array.fold(fun best bm -> max best bm.difficulty_rating) 0.0
 
+    /// The star rating of the set's hardest mania difficulty
+    let difficulty (set: MinoBeatmapSet) : float = hardest (mania set)
+
     let private longest (beatmaps: MinoBeatmap array) : float =
         beatmaps |> Array.fold(fun best bm -> max best (MinoField.length bm |> Option.defaultValue 0.0)) 0.0
 
@@ -352,6 +355,8 @@ type private BeatmapSearch =
         Url: string
         Query: string
         Page: int
+        /// Which ordering this page came from, so a scan that runs out of one can move on
+        Order: string
         Kind: BeatmapSearchKind
         /// Whether the query carried osu! search hints (`artist=`, `keys=`), which a mirror that
         /// doesn't understand them will answer with nothing
@@ -446,7 +451,8 @@ type BeatmapBrowserPage() =
         match order with
         | "plays" -> "play_count"
         | "favourites" -> "favourite_count"
-        | "difficulty" -> "beatmaps.difficulty_rating"
+        // the list is ordered on this side now, so this only has to be a field the mirror understands
+        | "difficulty" -> "difficulty"
         | "title" -> "title"
         | "artist" -> "artist"
         | _ -> "submitted_date"
@@ -460,7 +466,7 @@ type BeatmapBrowserPage() =
            | Some id -> sprintf "&l=%i" id
            | None -> "")
 
-    let search_url (use_hints: bool) (kind: BeatmapSearchKind) (query: string) (page: int) : string =
+    let search_url (use_hints: bool) (kind: BeatmapSearchKind) (query: string) (page: int) (order: string) : string =
         let query =
             if use_hints then
                 (query + " " + BeatmapFilters.hint_query ()).Trim()
@@ -472,7 +478,7 @@ type BeatmapBrowserPage() =
             sprintf
                 "https://catboy.best/api/v2/search?query=%s&mode=3&sort=%s:%s&limit=50&offset=%i&%s%s"
                 (Uri.EscapeDataString(query))
-                (server_order query_order.Value)
+                order
                 (if descending_order.Value then "desc" else "asc")
                 (page * 50)
                 (status_string())
@@ -492,17 +498,26 @@ type BeatmapBrowserPage() =
 
     /// Redraws the grid from the sets that have been loaded, applying the filters and the ordering
     let rebuild () : unit =
+        // the pages now arrive in several orderings, so the order on screen is applied here instead
+        let ordered (sets: seq<MinoBeatmapSet>) : seq<MinoBeatmapSet> =
+            let ascending =
+                match query_order.Value with
+                | "plays" -> sets |> Seq.sortBy(fun set -> set.play_count)
+                | "favourites" -> sets |> Seq.sortBy(fun set -> set.favourite_count)
+                | "date" -> sets |> Seq.sortBy(fun set -> set.submitted_date |> Option.defaultValue "")
+                | "title" -> sets |> Seq.sortBy(fun set -> set.title.ToLowerInvariant())
+                | "artist" -> sets |> Seq.sortBy(fun set -> set.artist.ToLowerInvariant())
+                | "difficulty" -> sets |> Seq.sortBy BeatmapFilters.difficulty
+                | _ -> sets |> Seq.sortBy BeatmapFilters.rating
+
+            if descending_order.Value then Seq.rev ascending else ascending
+
         let visible =
             loaded
             // a set can arrive twice when new maps are ranked mid-search and the offsets shift
             |> Seq.distinctBy(fun set -> set.id)
             |> Seq.filter BeatmapFilters.matches
-            |> fun sets ->
-                if query_order.Value = "rating" then
-                    let by_rating = sets |> Seq.sortBy BeatmapFilters.rating
-                    if descending_order.Value then Seq.rev by_rating else by_rating
-                else
-                    sets
+            |> ordered
             |> Array.ofSeq
 
         result_count <- visible.Length
@@ -538,6 +553,9 @@ type BeatmapBrowserPage() =
     let mutable rate_limited = false
     /// True when the mirror has handed back an empty page, so there is nothing further to load
     let mutable scan_exhausted = false
+    /// The orderings whose pages ran out during this scan, and how many it samples in all
+    let mutable dead_orders: string list = []
+    let mutable scan_order_count = 1
     let mutable last_request: BeatmapSearch option = None
 
     /// Milliseconds since the page opened, and when a filter change should be turned into a search
@@ -601,8 +619,18 @@ type BeatmapBrowserPage() =
                     elif request.Kind = BeatmapSearchKind.Exact && request.Page = 0 && request.Query.Trim() <> "" then
                         unanswered_query <- Some request.Query
                     else
-                        scan_exhausted <- true
-                        loading <- false
+                        // one ordering running out is not the end of the scan - it samples several,
+                        // so carry on with the rest before calling the list finished
+                        dead_orders <- request.Order :: dead_orders
+
+                        if pages_loaded >= page_cap then
+                            when_at_bottom <- Some request.NextPage
+                            loading <- false
+                        elif List.length dead_orders >= scan_order_count then
+                            scan_exhausted <- true
+                            loading <- false
+                        else
+                            continue_from <- Some request
                 | None ->
                     if rate_limited then
                         // a rate limit ends the scan quietly; the next search will try again
@@ -625,17 +653,41 @@ type BeatmapBrowserPage() =
                         loading <- false
         }
 
-    let rec search_with (kind: BeatmapSearchKind) (query: string) (page: int) (use_hints: bool) : unit =
+    /// The orderings a scan rotates through. Walking a single ordering means every page is another
+    /// slice of the same 50-or-so sets ranked that week - sampling several of them finds matches in a
+    /// fraction of the pages, because the mirror can't apply the filters itself.
+    let scan_orders () : string array =
+        if BeatmapFilters.active_count () > 0 then
+            [| server_order query_order.Value; "play_count"; "favourite_count"; "difficulty" |]
+            |> Array.distinct
+        else
+            [| server_order query_order.Value |]
+
+    let rec search_with (kind: BeatmapSearchKind) (query: string) (step: int) (use_hints: bool) : unit =
         loading <- true
         when_at_bottom <- None
 
+        // each step is the next page of the next ordering, round robin, skipping the ones that ran out
+        let orders = scan_orders ()
+        scan_order_count <- orders.Length
+        let mutable step = step
+        let mutable guard = 0
+
+        while List.contains orders.[step % orders.Length] dead_orders && guard < 128 do
+            step <- step + 1
+            guard <- guard + 1
+
+        let order = orders.[step % orders.Length]
+        let page = step / orders.Length
+
         let request =
-            { Url = search_url use_hints kind query page
+            { Url = search_url use_hints kind query page order
               Query = query
-              Page = page
+              Page = step
+              Order = order
               Kind = kind
               Hints = use_hints
-              NextPage = (fun () -> search_with kind query (page + 1) use_hints) }
+              NextPage = (fun () -> search_with kind query (step + 1) use_hints) }
 
         last_request <- Some request
         json_downloader.Request request
@@ -650,14 +702,16 @@ type BeatmapBrowserPage() =
         retries <- 0
         rate_limited <- false
         scan_exhausted <- false
+        dead_orders <- []
         pages_loaded <- 0
         last_hints <- BeatmapFilters.hint_query ()
         last_signature <- BeatmapFilters.signature ()
         last_request <- None
         last_shown <- [||]
 
-        // filtering happens on this side, so any filter at all means a much deeper scan
-        page_cap <- if BeatmapFilters.active_count () > 0 then 24 else 8
+        // filtering happens on this side, so any filter at all means a much wider scan: 40 steps is
+        // eight pages from each of the ~five orderings the scan samples
+        page_cap <- if BeatmapFilters.active_count () > 0 then 40 else 8
         match_target <- 60
 
         loaded.Clear()
@@ -680,17 +734,25 @@ type BeatmapBrowserPage() =
             | Some _ -> rebuild ()
             | None -> begin_search search_text.Value
 
-    /// Something to press when a filtered scan has stopped and the list is still short
+    /// The way to force more out of the mirror when the list on screen is too short. It lives in the
+    /// search row rather than beside the status line, where it is unmissable.
     let load_more_button =
         let button =
-            Button(
-                (fun () -> sprintf "%s %s" Icons.PLUS %"beatmap_browser.load_more"),
-                (fun () -> resume_scan 24)
+            AngledButton(
+                (fun () ->
+                    if loading then
+                        sprintf "%s %s" Icons.REFRESH_CW (%"beatmap_browser.scanning")
+                    else
+                        sprintf "%s %s" Icons.PLUS (%"beatmap_browser.load_more")
+                ),
+                (fun () -> resume_scan 40),
+                (fun () -> !*(if scan_exhausted then Palette.DARK.O1 else Palette.MAIN.O2))
             )
 
+        // available for any list, filtered or not - it is the way to force more out of the mirror
         button.Disabled <- (fun () -> loading || scan_exhausted)
         button.TextColor <- K Colors.text_yellow_2
-        button.Conditional(fun () -> BeatmapFilters.active_count () > 0)
+        button
 
     let statuses = statuses |> Setting.trigger(fun _ -> begin_search search_text.Value)
 
@@ -720,8 +782,7 @@ type BeatmapBrowserPage() =
                 )
                     .Color(Colors.text_greyout)
                     .Align(Alignment.CENTER)
-                    .Position(Position.SliceB(30.0f)),
-                load_more_button.Position(Position.SliceB(30.0f).SlicePercentR(0.2f).ShrinkR(10.0f))
+                    .Position(Position.SliceB(30.0f))
             )
 
     let filters_button =
@@ -790,8 +851,12 @@ type BeatmapBrowserPage() =
             .WrapNavigation(false)
             .With(
                 SearchBox(search_text, fun (query: string) -> GameThread.defer(fun () -> begin_search query))
-                    .Position(Position.ShrinkPercentR(0.22f))
+                    .Position(Position.ShrinkPercentR(0.44f))
                     .With(LoadingIndicator.Border(fun () -> loading)),
+
+                // sits between the search box and the filters button, in the row that is already
+                // tall enough for a button
+                load_more_button.Position(Position.SlicePercentL(0.60f, 0.15f)),
 
                 filters_button.Position(Position.SlicePercentR(0.22f).ShrinkL(AngledButton.LEAN_AMOUNT))
             )
@@ -843,8 +908,9 @@ type BeatmapBrowserPage() =
         if rescan_at > 0.0 && clock >= rescan_at then
             rescan_at <- 0.0
 
-            if BeatmapFilters.hint_query () <> last_hints then
-                // the mirror narrows by artist and keymode, so those need a search from the top
+            if BeatmapFilters.hint_query () <> last_hints || scan_exhausted then
+                // the mirror narrows by artist and keymode, so those need a search from the top - and
+                // a scan with no pages left has to start again to answer a new filter
                 begin_search search_text.Value
             else
                 // everything else is matched here, so more pages is all it needs
@@ -856,6 +922,7 @@ type BeatmapBrowserPage() =
             keys_retry <- None
             Logging.Debug "Mino search didn't accept the search hints, searching without them"
             loaded.Clear()
+            dead_orders <- []
             pages_loaded <- 0
             rebuild ()
             search_with request.Kind request.Query 0 false
