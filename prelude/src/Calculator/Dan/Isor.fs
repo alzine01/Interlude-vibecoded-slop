@@ -5,9 +5,62 @@ open System.Collections.Generic
 open Prelude
 open Prelude.Charts
 
+/// The parts of ISOR that were changed locally after the port from DanOverlay, gathered into one
+/// record so they can be A/B'd against a labelled corpus instead of argued about. Defaults are what
+/// ships; `Upstream` is the DanOverlay 3.3 configuration.
+type IsorTuning =
+    {
+        /// true = jack density can take the ruler for stream/speed/chordstream charts, the way
+        /// upstream's continuous rescue does once it saturates; false = tie-break branch only
+        JackRescue: bool
+        WSrBase: float
+        WSrGain: float
+        WSrCap: float
+        WMsdBase: float
+        WMsdGain: float
+        WMsdCap: float
+        AbLow: float
+        AbHigh: float
+        AbK: float
+    }
+
+    static member Current =
+        {
+            JackRescue = false
+            WSrBase = 0.40
+            WSrGain = 0.10
+            WSrCap = 0.50
+            WMsdBase = 0.25
+            WMsdGain = 0.20
+            WMsdCap = 0.45
+            AbLow = 9.3
+            AbHigh = 13.3
+            AbK = 6.0
+        }
+
+    static member Upstream =
+        {
+            JackRescue = true
+            WSrBase = 0.50
+            WSrGain = 0.25
+            WSrCap = 0.80
+            WMsdBase = 0.20
+            WMsdGain = 0.15
+            WMsdCap = 0.35
+            AbLow = 9.8
+            AbHigh = 12.8
+            AbK = 8.0
+        }
+
 module Isor =
 
     let private DAN_ORDER = DanOrder.RICE_KEYS
+
+    let private tuning = ref IsorTuning.Current
+
+    /// Swap the tunable constants (used by the benchmark harness to A/B configurations)
+    let set_tuning (value: IsorTuning) : unit = tuning.Value <- value
+    let current_tuning () : IsorTuning = tuning.Value
 
     let private SKILLSET_SR_MEANS =
         Map.ofList
@@ -172,9 +225,6 @@ module Isor =
     let private BPM_K = 0.08
     let private BPM_X0 = 200.0
     let private CHORD_GAIN = 0.35
-    let private ALPHABETA_LOW = 9.3
-    let private ALPHABETA_HIGH = 13.3
-    let private ALPHABETA_K = 6.0
     let private CHORD_K = 25.0
     let private CHORD_X0 = 0.12
     let private BURST_GAIN = 0.08
@@ -335,11 +385,14 @@ module Isor =
     /// jack strain, since that turned a 465 BPM stream into a jack chart and moved it 0.75 dan.
     let private skillset_key (family: string, jump_ratio: float, jack_density: float) : string =
         let fam = family.ToLowerInvariant()
+        let rescue = tuning.Value.JackRescue && jack_density >= JD_JACK_THR
 
         if fam.Contains("jack") then
             "jack"
         elif fam.Contains("tech") || fam.Contains("ln") then
             "tech"
+        elif rescue then
+            "jack"
         elif fam = "stream" || fam = "speed" then
             if jump_ratio >= STREAM_STAM_THR then "stamina" else "speed"
         elif fam = "chordstream" || fam = "stamina" then
@@ -447,15 +500,17 @@ module Isor =
         let mutable w_choke = 0.0
         let mutable w_msd = 0.0
 
+        let tune = tuning.Value
+
         if has_msd then
             let choke_flat = sigmoid (13.0 - choke_nps, 1.0, 0.0)
             let sr_signal = sigmoid (raw_sr - 3.0, 2.0, 0.0)
-            // The strain SR keeps at most half the vote - it is the least validated of the three
-            // opinions, and it used to be able to take 80% of it. MSD, which is Etterna's own, gets
-            // the room that frees up, and more of it when SR and choke disagree.
-            w_sr <- min 0.50 (0.40 + 0.10 * choke_flat * sr_signal)
+            // Ships with SR capped at half the vote, on the reasoning that it is the least validated
+            // of the three opinions; upstream instead lets it reach 0.80. Which is right is a
+            // question for the labelled corpus, not for this comment.
+            w_sr <- min tune.WSrCap (tune.WSrBase + tune.WSrGain * choke_flat * sr_signal)
             let disagree = sigmoid (abs (dp_sr - dp_choke) - 1.2, 2.0, 0.0)
-            w_msd <- min 0.45 (0.25 + 0.20 * disagree)
+            w_msd <- min tune.WMsdCap (tune.WMsdBase + tune.WMsdGain * disagree)
             w_choke <- max 0.05 (1.0 - w_sr - w_msd)
             let total = w_sr + w_choke + w_msd
             w_sr <- w_sr / total
@@ -481,8 +536,8 @@ module Isor =
         // The alpha/beta lift used to switch on at 9.8 and off at 12.8, so two charts a hundredth of
         // a dan apart could land a tier apart. Same lift, eased over ~0.7 either side of the band.
         let alphabeta_window =
-            sigmoid (combined - ALPHABETA_LOW, ALPHABETA_K, 0.0)
-            * (1.0 - sigmoid (combined - ALPHABETA_HIGH, ALPHABETA_K, 0.0))
+            sigmoid (combined - tune.AbLow, tune.AbK, 0.0)
+            * (1.0 - sigmoid (combined - tune.AbHigh, tune.AbK, 0.0))
 
         if alphabeta_window > 0.001 then
             let alpha_signal = sigmoid (choke_nps, 3.0, 25.2) * sigmoid (hand_ratio, 20.0, 0.15)

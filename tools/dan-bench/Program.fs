@@ -7,6 +7,10 @@
 /// file names are exactly the `name` column. Rate variants are pre-scaled into the file's timings
 /// (verified: a 0.9x chart's notes are the base chart's divided by 0.9), so everything is analysed
 /// at 1.00x.
+///
+/// Several tuning configurations are scored in one pass over the corpus, so the questions that were
+/// previously settled by argument - which side of a divergence from upstream 3.3 is better - become
+/// numbers on 1397 labelled charts.
 module DanBench.Program
 
 open System
@@ -18,6 +22,35 @@ open Prelude.Charts
 open Prelude.Calculator.Dan
 open Prelude.Formats.Conversions
 open Prelude.Formats.Osu
+
+// ---------------------------------------------------------------------------------------------
+// Configurations under test
+// ---------------------------------------------------------------------------------------------
+
+/// Every entry differs from `current` in exactly one place, except the last which is all of them
+let private variants : (string * IsorTuning) array =
+    [|
+        "current", IsorTuning.Current
+
+        "jack-rescue",
+        { IsorTuning.Current with JackRescue = true }
+
+        "upstream-weights",
+        {
+            IsorTuning.Current with
+                WSrBase = 0.50
+                WSrGain = 0.25
+                WSrCap = 0.80
+                WMsdBase = 0.20
+                WMsdGain = 0.15
+                WMsdCap = 0.35
+        }
+
+        "upstream-window",
+        { IsorTuning.Current with AbLow = 9.8; AbHigh = 12.8; AbK = 8.0 }
+
+        "upstream-all", IsorTuning.Upstream
+    |]
 
 // ---------------------------------------------------------------------------------------------
 // Inputs
@@ -122,28 +155,46 @@ type private Sample =
         HasMsd: bool
     }
 
-let private summarize (label: string) (samples: Sample seq) : string =
-    let a = samples |> Seq.toArray
+type private Metrics =
+    {
+        N: int
+        Mae: float
+        Rmse: float
+        Exact: float
+        Close: float
+        Bias: float
+    }
 
-    if a.Length = 0 then
-        sprintf "%-14s (none)" label
+let private metrics (samples: Sample array) : Metrics =
+    if samples.Length = 0 then
+        { N = 0; Mae = nan; Rmse = nan; Exact = nan; Close = nan; Bias = nan }
     else
-        let d = a |> Array.map (fun s -> s.Got - s.Expected)
-        let mae = d |> Array.averageBy abs
-        let rmse = sqrt (d |> Array.averageBy (fun x -> x * x))
-        let exact = d |> Array.filter (fun x -> abs x <= 0.20) |> Array.length |> fun n -> 100.0 * float n / float a.Length
-        let close = d |> Array.filter (fun x -> abs x <= 0.50) |> Array.length |> fun n -> 100.0 * float n / float a.Length
-        let bias = Array.average d
+        let d = samples |> Array.map (fun s -> s.Got - s.Expected)
 
+        {
+            N = samples.Length
+            Mae = d |> Array.averageBy abs
+            Rmse = sqrt (d |> Array.averageBy (fun x -> x * x))
+            Exact = d |> Array.filter (fun x -> abs x <= 0.20) |> Array.length |> fun n -> 100.0 * float n / float samples.Length
+            Close = d |> Array.filter (fun x -> abs x <= 0.50) |> Array.length |> fun n -> 100.0 * float n / float samples.Length
+            Bias = Array.average d
+        }
+
+let private line (label: string) (samples: Sample array) : string =
+    let m = metrics samples
+
+    if m.N = 0 then
+        sprintf "%-34s (none)" label
+    else
         sprintf
-            "%-14s n=%-5i MAE %.4f  RMSE %.4f  exact %5.1f%%  close %5.1f%%  bias %+.3f"
+            "%-34s n=%-5i MAE %.4f  RMSE %.4f  exact %5.1f%%  close %5.1f%%  bias %+.3f"
             label
-            a.Length
-            mae
-            rmse
-            exact
-            close
-            bias
+            m.N
+            m.Mae
+            m.Rmse
+            m.Exact
+            m.Close
+            m.Bias
 
 // ---------------------------------------------------------------------------------------------
 // Main
@@ -164,8 +215,7 @@ let main (argv: string array) : int =
         | Some path ->
             Msd.configure path
             printfn "msd.exe: %s (available: %b)" path (Msd.is_available ())
-        | None ->
-            printfn "msd.exe: not given (available: %b) - MSD opinion will be missing" (Msd.is_available ())
+        | None -> printfn "msd.exe: not given (available: %b) - MSD opinion will be missing" (Msd.is_available ())
 
         let labels = parse_labels data_csv
         printfn "labels: %i" labels.Count
@@ -178,18 +228,22 @@ let main (argv: string array) : int =
                 PackName = "dan-bench"
             }
 
-        let files = System.IO.Directory.GetFiles(samples_dir, "*.osu", System.IO.SearchOption.AllDirectories)
-        printfn "chart files: %i" files.Length
+        let files =
+            System.IO.Directory.GetFiles(samples_dir, "*.osu", System.IO.SearchOption.AllDirectories)
+            |> Array.sort
 
-        let samples = ResizeArray<Sample>()
+        printfn "chart files: %i" files.Length
+        printfn "variants: %s" (variants |> Array.map fst |> String.concat ", ")
+
+        let results = variants |> Array.map (fun _ -> ResizeArray<Sample>())
+        let mutable seen = 0
         let mutable skipped_parse = 0
         let mutable skipped_convert = 0
         let mutable skipped_analysis = 0
         let mutable unlabelled = 0
-        let mutable seen = 0
-        let sw = System.Diagnostics.Stopwatch.StartNew()
+        let sw = Diagnostics.Stopwatch.StartNew()
 
-        for file in files |> Array.sort do
+        for file in files do
             let name = System.IO.Path.GetFileNameWithoutExtension file
 
             match labels.TryGetValue name with
@@ -206,83 +260,101 @@ let main (argv: string array) : int =
                     | Error _ -> skipped_convert <- skipped_convert + 1
                     | Ok imported ->
                         let chart = imported.Chart
+                        let note_data = chart.ToNoteData()
                         let od = float beatmap.Difficulty.OverallDifficulty
+                        let bpm = dominant_bpm chart
 
-                        match DanCalc.analyze(1.0f<rate>, chart.ToNoteData(), dominant_bpm chart, od) with
-                        | None -> skipped_analysis <- skipped_analysis + 1
-                        | Some result ->
-                            let debug = result.Debug
+                        for vi in 0 .. variants.Length - 1 do
+                            Isor.set_tuning (snd variants.[vi])
 
-                            samples.Add(
-                                {
-                                    Name = name
-                                    Expected = label.Expected
-                                    Got = result.Dp
-                                    Pattern = label.Pattern
-                                    Family = (match debug with Some d -> d.Family | None -> "")
-                                    SkKey = (match debug with Some d -> d.SkKey | None -> "")
-                                    Sr = (match debug with Some d -> d.RawSr | None -> 0.0)
-                                    Choke = (match debug with Some d -> d.ChokeNps | None -> 0.0)
-                                    Msd = (match debug with Some d -> d.MsdOverall | None -> 0.0)
-                                    HasMsd = (match debug with Some d -> d.HasMsd | None -> false)
-                                }
-                            )
+                            match DanCalc.analyze(1.0f<rate>, note_data, bpm, od) with
+                            | None -> if vi = 0 then skipped_analysis <- skipped_analysis + 1
+                            | Some result ->
+                                let debug = result.Debug
+
+                                results.[vi].Add(
+                                    {
+                                        Name = name
+                                        Expected = label.Expected
+                                        Got = result.Dp
+                                        Pattern = label.Pattern
+                                        Family = (match debug with Some d -> d.Family | None -> "")
+                                        SkKey = (match debug with Some d -> d.SkKey | None -> "")
+                                        Sr = (match debug with Some d -> d.RawSr | None -> 0.0)
+                                        Choke = (match debug with Some d -> d.ChokeNps | None -> 0.0)
+                                        Msd = (match debug with Some d -> d.MsdOverall | None -> 0.0)
+                                        HasMsd = (match debug with Some d -> d.HasMsd | None -> false)
+                                    }
+                                )
 
                 if seen % 100 = 0 then
-                    printfn "  %i/%i analysed (%is)" samples.Count labels.Count (int sw.Elapsed.TotalSeconds)
+                    printfn "  %i/%i charts (%is)" seen labels.Count (int sw.Elapsed.TotalSeconds)
 
-        let all = samples.ToArray()
+        Isor.set_tuning IsorTuning.Current
+
+        let all = results |> Array.map (fun r -> r.ToArray())
         printfn ""
         printfn "=== dan-bench: Prelude dan calculator vs Leo_Black corpus ==="
-        printfn "labelled %i, analysed %i, skipped (parse %i, convert %i, analysis %i), unlabelled files %i, %.1fs"
-            labels.Count all.Length skipped_parse skipped_convert skipped_analysis unlabelled sw.Elapsed.TotalSeconds
-        printfn "coverage %.1f%% of labelled charts" (100.0 * float all.Length / float labels.Count)
+        printfn "labelled %i, labelled+parsed %i, skipped (parse %i, convert %i, analysis %i), unlabelled files %i, %.0fs"
+            labels.Count (all.[0].Length) skipped_parse skipped_convert skipped_analysis unlabelled sw.Elapsed.TotalSeconds
         printfn ""
 
-        let with_msd = all |> Array.filter (fun s -> s.HasMsd)
-        printfn "msd opinion present on %i/%i charts" with_msd.Length all.Length
+        printfn "every configuration, scored the same way:"
         printfn ""
 
-        printfn "%s" (summarize "all" all)
-        printfn "%s" (summarize "11.0-17.0" (all |> Array.filter (fun s -> s.Expected >= 11.0 && s.Expected <= 17.0)))
-        printfn "%s" (summarize "13.0-15.0" (all |> Array.filter (fun s -> s.Expected >= 13.0 && s.Expected < 16.0)))
-        printfn ""
-
-        printfn "per tier:"
-        for tier in 1 .. 18 do
-            let group = all |> Array.filter (fun s -> int (floor s.Expected) = tier)
-            if group.Length > 0 then
-                printfn "%s" (summarize (sprintf "%i" tier) group)
-        printfn ""
-
-        let patterns = all |> Array.map (fun s -> s.Pattern) |> Array.distinct |> Array.filter (fun p -> p <> "")
-
-        if patterns.Length > 1 then
-            printfn "per pattern (corpus label):"
-            for pattern in patterns |> Array.sort do
-                printfn "%s" (summarize pattern (all |> Array.filter (fun s -> s.Pattern = pattern)))
+        for vi in 0 .. variants.Length - 1 do
+            let name = fst variants.[vi]
+            let samples = all.[vi]
+            printfn "%s" (line (name + " 11-17") (samples |> Array.filter (fun s -> s.Expected >= 11.0 && s.Expected <= 17.0)))
+            printfn "%s" (line "" (samples |> Array.filter (fun s -> s.Expected >= 13.0 && s.Expected < 16.0)))
+            printfn "%s" (line "" samples)
             printfn ""
 
-        printfn "per skillset key our classifier picked:"
+        printfn "ranking by MAE, tiers 11-17:"
 
-        for key in all |> Array.map (fun s -> s.SkKey) |> Array.distinct |> Array.sort do
-            if key <> "" then
-                printfn "%s" (summarize key (all |> Array.filter (fun s -> s.SkKey = key)))
+        all
+        |> Array.mapi (fun vi s ->
+            let subset = s |> Array.filter (fun x -> x.Expected >= 11.0 && x.Expected <= 17.0)
+            fst variants.[vi], metrics subset)
+        |> Array.sortBy (fun (_, m) -> m.Mae)
+        |> Array.iter (fun (name, m) ->
+            printfn "  %-18s MAE %.4f  exact %5.1f%%  bias %+.3f" name m.Mae m.Exact m.Bias)
+
         printfn ""
 
-        let worst =
+        let best_index =
             all
-            |> Array.sortByDescending (fun s -> abs (s.Got - s.Expected))
-            |> Array.truncate 15
+            |> Array.mapi (fun vi s -> vi, metrics (s |> Array.filter (fun x -> x.Expected >= 11.0 && x.Expected <= 17.0)))
+            |> Array.minBy (fun (_, m) -> m.Mae)
+            |> fst
 
-        printfn "15 worst misses:"
-        for s in worst do
-            printfn "  %+5.2f  expected %5.2f got %5.2f  %-10s %-9s %s" (s.Got - s.Expected) s.Expected s.Got s.Pattern s.SkKey s.Name
+        let current = all.[0]
+        printfn "per tier, configuration 'current':"
+
+        for tier in 1 .. 18 do
+            let group = current |> Array.filter (fun s -> int (floor s.Expected) = tier)
+            if group.Length > 0 then printfn "  %s" (line (sprintf "%i" tier) group)
+
+        printfn ""
+        printfn "per pattern, configuration 'current':"
+
+        for pattern in current |> Array.map (fun s -> s.Pattern) |> Array.distinct |> Array.sort do
+            if pattern <> "" then
+                printfn "  %s" (line pattern (current |> Array.filter (fun s -> s.Pattern = pattern)))
+
+        printfn ""
+        printfn "worst 12 misses, configuration '%s':" (fst variants.[best_index])
+
+        for s in
+            all.[best_index]
+            |> Array.sortByDescending (fun s -> abs (s.Got - s.Expected))
+            |> Array.truncate 12 do
+            printfn "  %+5.2f  expected %5.2f got %5.2f  %-9s %-9s %s" (s.Got - s.Expected) s.Expected s.Got s.Pattern s.SkKey s.Name
 
         let sb = StringBuilder()
         sb.AppendLine("name,expected,got,delta,pattern,family,sk_key,sr,choke,msd,has_msd") |> ignore
 
-        for s in all |> Array.sortBy (fun s -> s.Name) do
+        for s in current |> Array.sortBy (fun s -> s.Name) do
             sb.AppendLine(
                 String.Join(
                     ",",
@@ -305,5 +377,5 @@ let main (argv: string array) : int =
 
         System.IO.File.WriteAllText(results_csv, sb.ToString())
         printfn ""
-        printfn "wrote %s" results_csv
+        printfn "wrote %s ('current' only)" results_csv
         0
