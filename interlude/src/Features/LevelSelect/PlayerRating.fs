@@ -294,10 +294,11 @@ module PlayerRating =
                             no_bridge.Value
 
             publish per_skillset charts.Value scores.Value total total true no_bridge.Value
+            save_cache ()
+            running <- false
         with err ->
             Logging.Error "Couldn't calculate player ratings: %O" err
             lock state_lock (fun () -> state <- None)
-        finally
             save_cache ()
             running <- false
 
