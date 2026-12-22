@@ -29,6 +29,21 @@ module PlayerRating =
     let SKILLSETS =
         [| "Stream"; "Jumpstream"; "Handstream"; "Stamina"; "Jackspeed"; "Chordjack"; "Technical" |]
 
+    /// How many scores are kept per skillset, to show what the ratings are made of
+    let TOP_SCORES = 50
+
+    /// One score's contribution - `Values` is its overall SSR followed by its seven skillset SSRs,
+    /// in `SKILLSETS` order
+    type ScoreRating =
+        {
+            ChartId: string
+            Timestamp: int64
+            Title: string
+            DifficultyName: string
+            Rate: float32
+            Values: float32 array
+        }
+
     type State =
         {
             Skillsets: float32 array
@@ -42,7 +57,12 @@ module PlayerRating =
             Complete: bool
             /// True when some scores couldn't be rated because the MinaCalc bridge isn't there
             NoBridge: bool
+            /// The scores behind each rating, strongest first - index 0 is the overall rating,
+            /// 1 to 7 are the skillsets in `SKILLSETS` order
+            TopScores: ScoreRating array array
         }
+
+    let empty_tops () : ScoreRating array array = Array.init 8 (fun _ -> [||])
 
     /// The complementary error function, by the Chebyshev expansion MinaCalc's maths ends up needing.
     /// .NET's `Math` has no `Erfc`, and this agrees with the real one to within 2e-14.
@@ -118,12 +138,9 @@ module PlayerRating =
         rating <- rating + resolution * 2.0
         float32 (rating * float result_multiplier)
 
-    let private aggregate (per_skillset: ResizeArray<float32> array) : float32 array =
-        Array.init
-            SKILLSETS.Length
-            (fun i ->
-                let values = per_skillset.[i].ToArray() |> Array.sort
-                aggregate_skill values 0.1 (1.05f) |> min 100.0f |> max 0.0f)
+    let private aggregate (values: seq<float32>) : float32 =
+        let sorted = values |> Seq.toArray |> Array.sort
+        aggregate_skill sorted 0.1 (1.05f) |> min 100.0f |> max 0.0f
 
     let mutable private state: State option = None
     let mutable private running = false
@@ -133,7 +150,7 @@ module PlayerRating =
 
     // Rating a score means running MinaCalc over it, which is far too slow to repeat every time this
     // page is opened - so the ratings are cached, one line per score:
-    // `chart_id timestamp ssr ssr ssr ssr ssr ssr ssr`
+    // `chart_id timestamp overall ssr ssr ssr ssr ssr ssr ssr`
     let private cache_path = Path.Combine(get_game_folder "Data", "player_ratings.txt")
     let private ssr_cache = Dictionary<string, float32 array>()
     let mutable private cache_loaded = false
@@ -150,11 +167,11 @@ module PlayerRating =
                     for line in File.ReadAllLines cache_path do
                         let parts = line.Split(' ')
 
-                        if parts.Length = SKILLSETS.Length + 2 then
-                            let values = Array.zeroCreate<float32> SKILLSETS.Length
+                        if parts.Length = 10 then
+                            let values = Array.zeroCreate<float32> 8
                             let mutable valid = true
 
-                            for i in 0 .. SKILLSETS.Length - 1 do
+                            for i in 0 .. 7 do
                                 match Single.TryParse(parts.[i + 2], NumberStyles.Float, CultureInfo.InvariantCulture) with
                                 | true, value -> values.[i] <- value
                                 | _ -> valid <- false
@@ -181,35 +198,76 @@ module PlayerRating =
             with err ->
                 Logging.Debug "Couldn't save the player rating cache: %O" err
 
-    let private publish
-        (per_skillset: ResizeArray<float32> array)
-        (charts: int)
-        (scores: int)
-        (progress: int)
-        (total: int)
-        (complete: bool)
-        (no_bridge: bool)
-        =
-        let skillsets = aggregate per_skillset
+    /// Collects everything the ratings are made of as the scores come in, and reports it as a `State`
+    type private Tally() =
+        let values = Array.init 8 (fun _ -> ResizeArray<float32>())
+        let tops = Array.init 8 (fun _ -> ResizeArray<ScoreRating>())
+        let rated_charts = HashSet<string>()
+        let mutable scores = 0
+        let mutable no_bridge = false
 
-        let overall =
-            if skillsets.Length = 0 then 0.0f
-            else Array.average skillsets
+        member this.Charts = rated_charts.Count
 
-        lock
-            state_lock
-            (fun () ->
-                state <-
-                    Some
-                        { Skillsets = skillsets
-                          Overall = overall
-                          Done = progress
-                          Total = total
-                          Charts = charts
-                          Scores = scores
-                          Complete = complete
-                          NoBridge = no_bridge }
-            )
+        member this.NoBridge
+            with get () = no_bridge
+            and set v = no_bridge <- v
+
+        member this.Scores = scores
+
+        member this.Add(score: ScoreRating) : unit =
+            scores <- scores + 1
+            rated_charts.Add score.ChartId |> ignore
+
+            for i in 0 .. 7 do
+                values.[i].Add score.Values.[i]
+                let list = tops.[i]
+                list.Add score
+
+                // keep each list to the scores that could actually appear in a top 50, so a library
+                // of thousands of scores doesn't grow eight lists of thousands of entries
+                if list.Count > TOP_SCORES * 4 then
+                    let kept = list |> Seq.sortByDescending (fun s -> s.Values.[i]) |> Seq.truncate TOP_SCORES |> Seq.toArray
+                    list.Clear()
+                    list.AddRange kept
+
+        /// An already-tallied score, straight from the cache
+        member this.Add(chart_id: string, timestamp: int64, meta: (string * string) option, rate: float32, values: float32 array) : unit =
+            let title, difficulty_name =
+                match meta with
+                | Some(title, difficulty_name) -> title, difficulty_name
+                | None -> chart_id, ""
+
+            let score: ScoreRating =
+                { ChartId = chart_id
+                  Timestamp = timestamp
+                  Title = title
+                  DifficultyName = difficulty_name
+                  Rate = rate
+                  Values = values }
+
+            this.Add score
+
+        member this.Report(progress: int, total: int, complete: bool) : State =
+            let skillsets = Array.init SKILLSETS.Length (fun i -> aggregate values.[i + 1])
+
+            { Skillsets = skillsets
+              Overall = if skillsets.Length = 0 then 0.0f else Array.average skillsets
+              Done = progress
+              Total = total
+              Charts = this.Charts
+              Scores = scores
+              Complete = complete
+              NoBridge = no_bridge
+              TopScores =
+                Array.init 8 (fun i ->
+                    tops.[i]
+                    |> Seq.sortByDescending (fun s -> s.Values.[i])
+                    |> Seq.truncate TOP_SCORES
+                    |> Seq.toArray) }
+
+    let private publish (tally: Tally) (progress: int) (total: int) (complete: bool) : unit =
+        let next = tally.Report(progress, total, complete)
+        lock state_lock (fun () -> state <- Some next)
 
     /// Every personal best is one score to rate - the same score can be a best in several rulesets,
     /// and each of the three metrics records it separately, so they're deduplicated by timestamp
@@ -234,14 +292,14 @@ module PlayerRating =
 
     /// The charts you have scores on, each with the timestamps of the scores to rate. Etterna only
     /// rates dance-single, so other keymodes are left out entirely rather than loaded and skipped
-    let private played_charts () : (string * int64 array) array =
+    let private played_charts () : (string * int64 array * (string * string)) array =
         Content.Charts.Entries
         |> Seq.choose (fun meta ->
             match Content.UserData.TryGetCachedChartData meta.Hash with
             | Some save_data when meta.Keys = 4 && save_data.Scores.Length > 0 ->
                 let timestamps = bests_of save_data
 
-                if timestamps.Length > 0 then Some(meta.Hash, timestamps) else None
+                if timestamps.Length > 0 then Some(meta.Hash, timestamps, (meta.Title, meta.DifficultyName)) else None
             | _ -> None
         )
         |> Seq.toArray
@@ -251,15 +309,11 @@ module PlayerRating =
             load_cache ()
 
             let charts_to_rate = played_charts ()
-            let total = charts_to_rate |> Array.sumBy (fun (_, timestamps) -> timestamps.Length)
+            let total = charts_to_rate |> Array.sumBy (fun (_, timestamps, _) -> timestamps.Length)
+            let tally = Tally()
+            let progress = ref 0
 
-            let per_skillset = Array.init SKILLSETS.Length (fun _ -> ResizeArray<float32>())
-            let done_scores = ref 0
-            let charts = ref 0
-            let scores = ref 0
-            let no_bridge = ref false
-
-            for chart_id, timestamps in charts_to_rate do
+            for chart_id, timestamps, (title, difficulty_name) in charts_to_rate do
                 let save_data = Content.UserData.GetChartData chart_id
                 let chart = ref (None: Chart option)
                 let chart_loaded = ref false
@@ -271,24 +325,19 @@ module PlayerRating =
 
                         chart.Value <-
                             match Content.Charts.GetChart chart_id with
-                            | Ok loaded ->
-                                charts.Value <- charts.Value + 1
-                                Some loaded
+                            | Ok loaded -> Some loaded
                             | Error err ->
                                 Logging.Debug "Couldn't load chart '%s' for player ratings: %s" chart_id err
                                 None
 
                     chart.Value
 
-                let add (ssr: float32 array) : unit =
-                    for k in 0 .. SKILLSETS.Length - 1 do
-                        per_skillset.[k].Add ssr.[k]
-
-                    scores.Value <- scores.Value + 1
+                let record (values: float32 array) (rate: float32) (timestamp: int64) : unit =
+                    tally.Add(chart_id, timestamp, Some(title, difficulty_name), rate, values)
 
                 let rate_score (score: Prelude.Data.UserDatabase.Score) : unit =
                     match chart_for_rating () with
-                    | None -> no_bridge.Value <- true
+                    | None -> tally.NoBridge <- true
                     | Some chart ->
                         try
                             let with_mods = ModState.apply score.Mods chart
@@ -308,16 +357,13 @@ module PlayerRating =
                                 // the ruleset the score was played on is deliberately ignored:
                                 // Etterna rates every score as wife3 judge 4
                                 match
-                                    MinaCalcRating.calculate_skillset_ssr
-                                        score.Rate
-                                        note_data
-                                        (Math.Clamp(goal, 0.0, 1.0))
+                                    MinaCalcRating.calculate_ssr score.Rate note_data (Math.Clamp(goal, 0.0, 1.0))
                                 with
-                                | Some ssr when Array.exists (fun (v: float32) -> v > 0.0f) ssr ->
-                                    ssr_cache.[cache_key chart_id score.Timestamp] <- ssr
+                                | Some values when Array.exists (fun (v: float32) -> v > 0.0f) values ->
+                                    ssr_cache.[cache_key chart_id score.Timestamp] <- values
                                     cache_dirty <- true
-                                    add ssr
-                                | _ -> no_bridge.Value <- true
+                                    record values score.Rate score.Timestamp
+                                | _ -> tally.NoBridge <- true
                         with err ->
                             Logging.Debug "Couldn't rate score %i for player ratings: %O" score.Timestamp err
 
@@ -326,24 +372,17 @@ module PlayerRating =
                     // failed and imported scores have no wife3 replay worth rating
                     | Some score when not score.IsFailed && not score.IsImported && score.Replay.Length > 0 ->
                         match ssr_cache.TryGetValue(cache_key chart_id timestamp) with
-                        | true, cached -> add cached
+                        | true, cached -> record cached score.Rate timestamp
                         | false, _ -> rate_score score
                     | _ -> ()
 
-                    done_scores.Value <- done_scores.Value + 1
+                    progress.Value <- progress.Value + 1
 
                     // the ratings are republished as they firm up, so the page fills in as it goes
-                    if done_scores.Value % 4 = 0 || done_scores.Value = total then
-                        publish
-                            per_skillset
-                            charts.Value
-                            scores.Value
-                            done_scores.Value
-                            total
-                            false
-                            no_bridge.Value
+                    if progress.Value % 4 = 0 || progress.Value = total then
+                        publish tally progress.Value total false
 
-            publish per_skillset charts.Value scores.Value total total true no_bridge.Value
+            publish tally progress.Value total true
             save_cache ()
             running <- false
         with err ->
@@ -362,5 +401,4 @@ module PlayerRating =
             thread.Start()
 
     /// Forgets the current ratings, so the next `recalculate` does the work again
-    let invalidate () : unit =
-        lock state_lock (fun () -> state <- None)
+    let invalidate () : unit = lock state_lock (fun () -> state <- None)

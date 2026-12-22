@@ -194,6 +194,7 @@
     <Compile Include="Features\Stats\Leaderboards\Activity.fs" />
     <Compile Include="Features\Stats\Leaderboards\Leaderboards.fs" />
     <Compile Include="Features\Stats\SkillChart\PlayerRating.fs" />
+    <Compile Include="Features\Stats\SkillChart\SkillChartProfiles.fs" />
     <Compile Include="Features\Stats\SkillChart\SkillChart.fs" />
     <Compile Include="Features\Stats\StatsPage.fs" />
     <Compile Include="Features\Play\StartOverlay.fs" />

@@ -239,12 +239,13 @@ module MinaCalcRating =
     let calculate (rate: Rate) (chart: NoteData) (score_goal: float) : MinaCalcScores option =
         calculate_at rate rate chart score_goal
 
-    /// The seven per-skillset SSRs of one score, in the order `PlayerRating.SKILLSETS` uses - this
-    /// is what Etterna aggregates to get your player ratings
-    let calculate_skillset_ssr (rate: Rate) (chart: NoteData) (score_goal: float) : float32 array option =
+    /// The SSRs of one score as an array - overall first, then the seven skillsets in
+    /// `PlayerRating.SKILLSETS` order. This is what Etterna aggregates to get player ratings
+    let calculate_ssr (rate: Rate) (chart: NoteData) (score_goal: float) : float32 array option =
         calculate rate chart score_goal
         |> Option.map (fun scores ->
             [|
+                scores.SsrOverall
                 scores.SsrStream
                 scores.SsrJumpstream
                 scores.SsrHandstream
