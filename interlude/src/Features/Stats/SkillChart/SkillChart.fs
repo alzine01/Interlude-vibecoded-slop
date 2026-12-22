@@ -88,7 +88,7 @@ type private SkillChartBasis() =
             Style.font,
             headline,
             Rect.FromSize(left, bounds.Top + 15.0f, width, 45.0f),
-            accent,
+            (accent, Colors.shadow_2),
             Alignment.LEFT
         )
 
