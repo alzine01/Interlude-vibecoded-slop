@@ -135,7 +135,7 @@ module PlayerRating =
         (per_skillset: ResizeArray<float32> array)
         (charts: int)
         (scores: int)
-        (done: int)
+        (progress: int)
         (total: int)
         (complete: bool)
         (no_bridge: bool)
@@ -153,7 +153,7 @@ module PlayerRating =
                     Some
                         { Skillsets = skillsets
                           Overall = overall
-                          Done = done
+                          Done = progress
                           Total = total
                           Charts = charts
                           Scores = scores
