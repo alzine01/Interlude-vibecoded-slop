@@ -66,3 +66,28 @@ Tiers 2, 4 and 6 sit at 0.79 / 0.91 / 0.89 MAE against 0.42-0.43 at 13-15. The l
 tier 1 and fixed tier 10, and it did not touch 2, 4 or 6. Whatever is wrong down there is not the
 correction layer — the opinions themselves disagree with the labels by most of a dan, and with 10-18
 charts per tier, the labels themselves are a large part of it.
+
+## On the REFORM library, 71 charts (`testing29` -> `testing30`)
+
+| | testing29 | testing30 |
+| --- | --- | --- |
+| bias / rms / MAE | +0.09 / 0.51 / 0.40 | **-0.06 / 0.50 / 0.36** |
+| inside +-0.20 dan | 30.4 % | **43.7 %** |
+| inside +-0.50 dan | 73.9 % | 74.6 % |
+| dan 1-10 (n=40) | 0.51 MAE, 15.0 % inside +-0.2 | **0.44 MAE, 32.5 %** |
+| dan 11-12 (n=8) | 0.37 MAE, 12.5 % | 0.40 MAE, **37.5 %** |
+| dan 13-15 (n=12) | 0.15 MAE, 75 % inside +-0.2 | 0.16 MAE, 75 % |
+| dan 16+ (n=9) | 0.25 MAE, bias -0.24 | **0.22 MAE, bias -0.11** |
+
+Dan 11 and up - the band that gets played - sits at mean -0.09, **rms 0.33** over 29 charts, the best
+this library has measured. The low head's target band moved exactly as the bench predicted: dan 1-10
+went from one chart in seven landing inside a fifth of a dan to one in three. Per pack: Jack 0.23,
+Finalmaps 0.22, Stamina 0.38, Tech 0.43, Speed 0.48 (Speed is the one pack still clearly low, -0.36).
+
+The sign of the bias flipped: the library is now very slightly *under* where the labels sit, where it
+used to run high. The bench's +0.36 at 11-17 and this -0.09 are the same disagreement as before, so
+it is a property of the two corpora, not of the calculator.
+
+Two things this run also settled: `Palette GAMMA ~ 5th ~` now parses as dan 5 rather than 13 (the
+label fix from `testing29` confirmed on real data), and the two charts that had vanished from the
+previous export are back, so that was a transient import, not data loss.
