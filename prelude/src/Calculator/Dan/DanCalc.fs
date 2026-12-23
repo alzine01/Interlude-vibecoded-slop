@@ -147,7 +147,7 @@ module DanCalc =
                                     TriangDp = dp
                                     BaseDp = dp
                                     RidgeCorr = 0.0
-            RidgeFeatures = [||]
+                                    RidgeFeatures = [||]
                                     FinalDp = dp
                                 }
 
