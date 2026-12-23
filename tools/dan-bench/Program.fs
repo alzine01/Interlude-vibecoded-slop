@@ -8,6 +8,9 @@
 /// (verified: a 0.9x chart's notes are the base chart's divided by 0.9), so everything is analysed
 /// at 1.00x.
 ///
+/// It also writes `dan-bench-features.csv`: one row per chart with the model's own feature vector,
+/// so a model can be fitted offline against exactly the labels this bench scores on.
+///
 /// Several tuning configurations are scored in one pass over the corpus, so the questions that were
 /// previously settled by argument - which side of a divergence from upstream 3.3 is better - become
 /// numbers on 1397 labelled charts.
