@@ -30,26 +30,19 @@ open Prelude.Formats.Osu
 /// Every entry differs from `current` in exactly one place, except the last which is all of them
 let private variants : (string * IsorTuning) array =
     [|
+        // ISOR blend as shipped
         "current", IsorTuning.Current
 
-        "jack-rescue",
-        { IsorTuning.Current with JackRescue = true }
+        // stage 3a: the ridge model we already embed, switched back on
+        "learned", { IsorTuning.Current with ApplyLearned = true }
 
-        "upstream-weights",
-        {
-            IsorTuning.Current with
-                WSrBase = 0.50
-                WSrGain = 0.25
-                WSrCap = 0.80
-                WMsdBase = 0.20
-                WMsdGain = 0.15
-                WMsdCap = 0.35
-        }
+        // the two stage 1 winners together, in case they interact
+        "learned+window",
+        { IsorTuning.Current with ApplyLearned = true; AbLow = 9.8; AbHigh = 12.8; AbK = 8.0 }
 
+        // reference point, measured in stage 1
         "upstream-window",
         { IsorTuning.Current with AbLow = 9.8; AbHigh = 12.8; AbK = 8.0 }
-
-        "upstream-all", IsorTuning.Upstream
     |]
 
 // ---------------------------------------------------------------------------------------------

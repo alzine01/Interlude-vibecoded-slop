@@ -13,6 +13,8 @@ type IsorTuning =
         /// true = jack density can take the ruler for stream/speed/chordstream charts, the way
         /// upstream's continuous rescue does once it saturates; false = tie-break branch only
         JackRescue: bool
+        /// false = use the ISOR blend; true = let the ridge model (lin_base + correction) decide
+        ApplyLearned: bool
         WSrBase: float
         WSrGain: float
         WSrCap: float
@@ -27,6 +29,7 @@ type IsorTuning =
     static member Current =
         {
             JackRescue = false
+            ApplyLearned = false
             WSrBase = 0.40
             WSrGain = 0.10
             WSrCap = 0.50
@@ -41,6 +44,7 @@ type IsorTuning =
     static member Upstream =
         {
             JackRescue = true
+            ApplyLearned = true
             WSrBase = 0.50
             WSrGain = 0.25
             WSrCap = 0.80
@@ -213,11 +217,10 @@ module Isor =
                 "Zeta", 37.8; "Eta", 40.5; "Theta", 43.5; "Iota", 46.5; "Kappa", 50.0
             ]
 
-    /// The learned layers - a per-skillset linear re-weighting of the three opinions, and a 98-feature
-    /// ridge correction fitted on a small dataset - were adding up to +0.53 dan points on top of the
-    /// ISOR blend, which is what moves labels around. They are still computed so the debug line can
-    /// show their opinion, but the blend is what decides the dan.
-    let private APPLY_LEARNED_LAYERS = false
+    // The learned layers - a per-skillset linear re-weighting of the three opinions, and a 98-feature
+    // ridge correction - used to add up to +0.53 dan on top of the ISOR blend, which is what moved
+    // labels around, so the blend decides and the ridge opinion is only logged. Whether that is still
+    // right for the model we ship is a question for tools/dan-bench (`IsorTuning.ApplyLearned`).
 
     let private BPM_GAIN = 0.06
     let private BPM_PURITY_K = 20.0
@@ -556,7 +559,7 @@ module Isor =
             |> fun base_lin -> Math.Round(top_scale_gate (base_lin, dp_sr), 2)
 
         let base_dp =
-            if APPLY_LEARNED_LAYERS then
+            if tune.ApplyLearned then
                 learned_base_dp
             else
                 top_scale_gate (triang_dp, dp_sr)
@@ -593,7 +596,7 @@ module Isor =
 
                 ridge_corr <- corr
 
-                if APPLY_LEARNED_LAYERS then corrected else base_dp
+                if tune.ApplyLearned then corrected else base_dp
             else
                 base_dp
 
