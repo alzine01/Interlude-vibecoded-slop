@@ -37,7 +37,12 @@ let private variants : (string * IsorTuning) array =
         // the ISOR model, every block on. This is what ships.
         "current", IsorTuning.Current
 
-        // the three blocks the model declares, isolated
+        // the boosted residual layer, isolated. Its bench numbers are in-sample (the shipped model
+        // is fitted on this corpus), so the honest estimate is the grouped cross-validation in
+        // tools/dan-fit/README.md, not the row below.
+        "no-boost", { IsorTuning.Current with UseBoost = false }
+
+        // the three ridge blocks the model declares, isolated
         "no-p2", { IsorTuning.Current with UseP2 = false }
         "no-anchors", { IsorTuning.Current with UseAnchors = false }
         "anchors-low-only", { IsorTuning.Current with AnchorMaxCenter = 16.0 }
@@ -145,6 +150,7 @@ type private Sample =
         Msd: float
         HasMsd: bool
         Features: float array
+        Boost: float
     }
 
 type private Metrics =
@@ -277,6 +283,7 @@ let main (argv: string array) : int =
                                         Msd = (match debug with Some d -> d.MsdOverall | None -> 0.0)
                                         HasMsd = (match debug with Some d -> d.HasMsd | None -> false)
                                         Features = (match debug with Some d -> d.RidgeFeatures | None -> [||])
+                                        Boost = (match debug with Some d -> d.BoostCorr | None -> 0.0)
                                     }
                                 )
 
@@ -299,7 +306,7 @@ let main (argv: string array) : int =
             use w = new StreamWriter(feat_csv, false, UTF8Encoding false)
             let sb = StringBuilder()
 
-            sb.Append("name,expected,pattern,got") |> ignore
+            sb.Append("name,expected,pattern,got,boost") |> ignore
 
             for i in 0 .. width - 1 do
                 sb.Append(",f").Append(i) |> ignore
@@ -310,7 +317,8 @@ let main (argv: string array) : int =
                 let sb = StringBuilder()
                 sb.Append('"').Append(s.Name.Replace("\"", "\"\"")).Append('"').Append(',').Append(s.Expected.ToString("F2", CultureInfo.InvariantCulture)).Append(',') |> ignore
                 sb.Append('"').Append(s.Pattern).Append('"').Append(',') |> ignore
-                sb.Append(s.Got.ToString("F2", CultureInfo.InvariantCulture)) |> ignore
+                sb.Append((s.Got - s.Boost).ToString("F2", CultureInfo.InvariantCulture)).Append(',') |> ignore
+                sb.Append(s.Boost.ToString("F3", CultureInfo.InvariantCulture)) |> ignore
 
                 for i in 0 .. width - 1 do
                     let v = if i < s.Features.Length then s.Features.[i] else 0.0

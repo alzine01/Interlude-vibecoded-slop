@@ -31,6 +31,10 @@ type IsorTuning =
         AnchorMaxCenter: float
         /// whether the `p2` head for the overrated population is mixed in.
         UseP2: bool
+        /// whether the gradient-boosted residual layer (`Boost`) is applied on top of the ridge
+        /// correction. It is fitted to the dan-bench corpus labels, so it is separable from
+        /// everything upstream and can be switched off without touching the physics.
+        UseBoost: bool
         WSrBase: float
         WSrGain: float
         WSrCap: float
@@ -52,6 +56,7 @@ type IsorTuning =
             UseAnchors = true
             AnchorMaxCenter = 0.0
             UseP2 = true
+            UseBoost = true
             WSrBase = 0.40
             WSrGain = 0.10
             WSrCap = 0.50
@@ -73,6 +78,7 @@ type IsorTuning =
             UseAnchors = true
             AnchorMaxCenter = 0.0
             UseP2 = true
+            UseBoost = false
             WSrBase = 0.50
             WSrGain = 0.25
             WSrCap = 0.80
@@ -638,6 +644,7 @@ module Isor =
 
         let mutable ridge_corr = 0.0
         let mutable ridge_features: float array = [||]
+        let mutable boost_corr = 0.0
 
         let mutable dp =
             if
@@ -688,7 +695,19 @@ module Isor =
                 ridge_corr <- corr
                 ridge_features <- fvec
 
-                if tune.ApplyLearned then corrected else base_dp
+                let boosted =
+                    if tune.UseBoost && fvec.Length > 0 then
+                        let b = Boost.correction fvec
+
+                        if b = 0.0 then
+                            corrected
+                        else
+                            boost_corr <- Math.Round(b, 3)
+                            Math.Round(corrected + b, 2)
+                    else
+                        corrected
+
+                if tune.ApplyLearned then boosted else base_dp
             else
                 base_dp
 
@@ -768,6 +787,7 @@ module Isor =
                 BaseDp = learned_base_dp
                 RidgeCorr = Math.Round(ridge_corr, 3)
                 RidgeFeatures = ridge_features
+                BoostCorr = boost_corr
                 FinalDp = dp
             }
 

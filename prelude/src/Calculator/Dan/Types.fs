@@ -46,6 +46,8 @@ type DanDebug =
         /// the model's own feature vector for this chart, for offline fitting. Empty when there is
         /// no model or no biomechanical analysis to feed it.
         RidgeFeatures: float array
+        /// what the boosted residual layer added, for the bench and the calibration export
+        BoostCorr: float
         FinalDp: float
     }
 

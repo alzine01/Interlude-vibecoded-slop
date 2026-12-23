@@ -84,6 +84,7 @@ module DanCalc =
             BaseDp = dp
             RidgeCorr = 0.0
             RidgeFeatures = [||]
+            BoostCorr = 0.0
             FinalDp = dp
         }
 
@@ -148,6 +149,7 @@ module DanCalc =
                                     BaseDp = dp
                                     RidgeCorr = 0.0
                                     RidgeFeatures = [||]
+                                    BoostCorr = 0.0
                                     FinalDp = dp
                                 }
 

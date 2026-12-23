@@ -100,9 +100,11 @@
     <Compile Include="Calculator\Dan\SevenK.fs" />
     <Compile Include="Calculator\Dan\StrainBio.fs" />
     <Compile Include="Calculator\Dan\Ridge.fs" />
+    <Compile Include="Calculator\Dan\Boost.fs" />
     <Compile Include="Calculator\Dan\Isor.fs" />
     <Compile Include="Calculator\Dan\DanCalc.fs" />
     <EmbeddedResource Include="Calculator\Dan\config\vsrg_ridge_model.json" />
+    <EmbeddedResource Include="Calculator\Dan\config\dan_boost_model.json" />
     <!-- DanOverlay's full ISOR model (MIT, github.com/acarranzao1a-png/Dan-Overlay) scores the
          same 98 feature keys this engine extracts, and its optional rbf_low / low_entropy / p2 /
          anchors blocks are what make it better than the trimmed fit beside it. -->
