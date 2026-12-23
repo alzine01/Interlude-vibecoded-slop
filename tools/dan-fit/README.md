@@ -18,24 +18,22 @@ python3 tools/dan-fit/fit.py
 
 ## Cross-validated result (GroupKFold by chart name, 5 folds)
 
-Bench corpus, 1389 labelled charts. `ours` is the shipped pipeline before this layer.
+Bench corpus, 1389 labelled charts. The target is the *centre* of each label's band
+(`floor(label) + 0.5`), because the app displays `floor(dp)`: sitting at the centre is what keeps a
+chart in its tier, and fitting the raw label instead lands dp on the band boundary (that mistake cost
+20 points of whole-tier agreement on the REFORM library in `testing31`).
 
-| band | n | ours MAE / within 0.2 | boost MAE / within 0.2 |
+`ours` is the shipped pipeline with the layer off.
+
+| band | n | tier match ours → boost | MAE vs centre ours → boost |
 |---|---|---|---|
-| dan 1-10 | 154 | 0.689 / 16.9 % | **0.595 / 23.4 %** |
-| dan 11-12 | 65 | 0.640 / 15.4 % | **0.565 / 32.3 %** |
-| dan 13-15 | 946 | 0.421 / 21.2 % | **0.186 / 64.1 %** |
-| dan 16-18 | 72 | 0.425 / 25.0 % | **0.307 / 43.1 %** |
-| tiers 11-17 | 1181 | 0.436 / 20.7 % | **0.221 / 59.2 %** |
-| all | 1389 | 0.465 / 21.0 % | **0.271 / 54.4 %** |
+| dan 13-15 | 946 | 71.2 % → **77.3 %** | 0.378 → **0.338** |
+| tiers 11-17 | 1181 | 69.2 % → **76.3 %** | 0.399 → **0.358** |
+| all | 1389 | 67.0 % → **73.7 %** | 0.431 → **0.390** |
 
-For scale, ISOR's own published numbers on this corpus are 0.2221 / 57.7 % at tiers 11-17 and
-0.2130 / 57.9 % at 13-15 — so this layer reaches the same place without porting a 380-feature
-extractor.
-
-The bench row labelled `current` is *in-sample* (the shipped model is fitted on all 1389 rows) and
-therefore optimistic; `no-boost` is the honest pre-layer row. The numbers above are the estimate to
-quote.
+Mean correction −0.14 dan. The bench row labelled `current` is *in-sample* (the shipped model is
+fitted on all 1389 rows) and therefore optimistic; `no-boost` is the honest pre-layer row. The table
+above is the estimate to quote.
 
 ## Re-fitting
 

@@ -367,12 +367,25 @@ module DanCalibration =
         let writer = new StreamWriter(path, false, UTF8Encoding false)
         writer.AutoFlush <- true
 
+        // The model's own feature vector beside the calibration export: with this, a candidate
+        // correction can be scored on exactly these charts before it ships, instead of being
+        // released and judged by the next calibration run.
+        let feat_path = Path.Combine(get_game_folder "Data", "dan_calibration_features.tsv")
+        let feat_writer = new StreamWriter(feat_path, false, UTF8Encoding false)
+        feat_writer.AutoFlush <- true
+
         try
             writer.WriteLine(
                 "hash\ttitle\tdifficulty\tkeys\tbpm\tnotes\tlength_s\tofficial_dan\tlabel\tdp\tis_ln\t"
                 + "sr\tchoke\tmsd\tdp_sr\tdp_choke\tdp_msd\tw_sr\tw_choke\tw_msd\tfamily\tsk_key\t"
                 + "jd\tjump\tln_ratio\thas_msd"
             )
+
+            feat_writer.WriteLine(
+                "hash\t" + String.Join("\t", [| for i in 0 .. 97 -> "f" + string i |])
+            )
+
+            let feature_count = 98
 
             for meta in metas do
                 seen <- seen + 1
@@ -429,6 +442,13 @@ module DanCalibration =
                                         (if d.HasMsd then "1" else "0")
                                     |]
 
+                                if d.RidgeFeatures.Length = feature_count then
+                                    let values: string array =
+                                        [| yield meta.Hash
+                                           for v in d.RidgeFeatures -> num v |]
+
+                                    feat_writer.WriteLine(String.Join("\t", values))
+
                                 writer.WriteLine(String.Join("\t", fields))
                                 written <- written + 1
 
@@ -462,6 +482,7 @@ module DanCalibration =
                     Logging.Info "Dan calibration: %i/%i charts" seen metas.Length
         finally
             writer.Dispose()
+            feat_writer.Dispose()
 
         Logging.Info
             "Dan calibration: wrote %i rows (%i with an official dan, %i skipped) to %s"

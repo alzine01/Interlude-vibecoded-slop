@@ -11,10 +11,13 @@ open System.Text.Json
 /// feature vector the engine computes at run time, and predicts that residual with 300 depth-3
 /// trees, so the whole feature engineering stays in one place and the model stays inspectable.
 ///
-/// Cross-validated against the corpus with folds grouped by chart (so a rate variant of a chart is
-/// never in a different fold from its base) it takes MAE at dan 11-17 from 0.436 to 0.224 and the
-/// within-a-fifth rate from 20.7% to 59.8%, at dan 13-15 to 0.186 / 64.1%, and it improves every
-/// other band too. The model file is `config/dan_boost_model.json`, 88 KB, no runtime dependencies.
+/// The target is the *centre* of the label's band (`floor(label) + 0.5`), not the label: the app
+/// displays `floor(dp)`, so the placement that keeps the tier is the middle of the band, and fitting
+/// the raw label instead puts dp on the boundary. Cross-validated with folds grouped by chart (so a
+/// rate variant of a chart is never in a different fold from its base) that takes whole-tier
+/// agreement from 69.2% to 76.3% at dan 11-17 (13-15: 71.2% to 77.3%) and MAE against the band centre
+/// from 0.399 to 0.358 (13-15: 0.378 to 0.338), for a mean move of -0.14 dan. The model file is
+/// `config/dan_boost_model.json`, 90 KB, no runtime dependencies.
 module Boost =
 
     type private Tree =

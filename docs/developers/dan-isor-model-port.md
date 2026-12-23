@@ -128,53 +128,49 @@ the 98 features it already computes.
   writes `prelude/src/Calculator/Dan/config/dan_boost_model.json` (88 KB, 3296 nodes).
 - `Boost.fs` loads it and adds the prediction to the ridge output, capped at ±1.2 dan.
 
-### Cross-validated (the honest number)
+### What the first version got wrong
+
+`testing31` fitted the raw label. On the corpus that looked excellent — grouped CV took the
+within-a-fifth rate at tiers 11-17 from 20.7 % to 59.6 % — and on the REFORM library it was a
+disaster: whole-tier agreement fell from **74.6 % to 54.9 %**, MAE against the band centre from 0.36
+to 0.51, and the dan 13-15 band from 75.0 % to 16.7 % within a fifth.
+
+The reason is a reference-convention mismatch that the summary had already been printing:
+`dp − band floor` went from +0.44 to +0.01. The corpus labels sit low inside their bands (mean
+position +0.19 above the floor), so fitting them dragged our dp onto the band floor - and since the
+app displays `floor(dp)`, the floor is the worst place to be: every chart with any downward error
+crosses into the tier below.
+
+The corpus and the library were both telling the truth about different quantities. Fixing the target
+fixes the conflict: `floor(label) + 0.5`. The label still decides *which* tier a chart is in (that is
+what its floor encodes); the centre is where a dp has to sit to display that tier robustly.
+
+### Cross-validated, centre-targeted (the honest number)
 
 Folds are grouped by chart name without the rate suffix, so a rate variant never tests against its own
-base. `ours` is the shipped pipeline with the layer off.
+base. `ours` is the pipeline with the layer off. Metrics are against the band centre of the label,
+because that is what the display quantises.
 
-| band | n | ours ±0.2 | boost ±0.2 | ours MAE | boost MAE |
-| --- | --- | --- | --- | --- | --- |
-| dan 1-10 | 154 | 16.9 % | 23.4 % | 0.689 | 0.595 |
-| dan 11-12 | 65 | 15.4 % | 32.3 % | 0.640 | 0.565 |
-| dan 13-15 | 946 | 21.2 % | 64.1 % | 0.4211 | **0.1849** |
-| dan 16-18 | 72 | 25.0 % | 43.1 % | 0.425 | 0.307 |
-| tiers 11-17 | 1181 | 20.7 % | 59.6 % | 0.4358 | **0.2198** |
-| all | 1389 | 21.0 % | 54.6 % | 0.4651 | 0.2697 |
+| band | n | tier match ours → boost | MAE vs centre ours → boost |
+| --- | --- | --- | --- |
+| dan 13-15 | 946 | 71.2 % → **77.3 %** | 0.378 → **0.338** |
+| tiers 11-17 | 1181 | 69.2 % → **76.3 %** | 0.399 → **0.358** |
+| all | 1389 | 67.0 % → **73.7 %** | 0.431 → **0.390** |
 
-Bench acceptance rule: exact rate at 13-15 21.2 % → 64.1 %, MAE at 11-17 0.4358 → 0.2198. It passes
-with room to spare, and it is the first change in this arc that does. For scale, ISOR's own published
-row for this corpus is 0.2221 / 57.7 % at tiers 11-17 and 0.2130 / 57.9 % at 13-15 — the same
-territory, reached by fitting our own features instead of porting theirs.
+Mean correction −0.14 dan (raw-label version: −0.34), so charts that are already in the right place
+barely move. In-sample on the bench the same model scores 87.1 % tier match at 11-17 — that is the
+integration check, not the accuracy claim.
 
-The bench's `current` row (run `51440370442`: 11-17 0.1730 / 71.9 %, 13-15 0.1511 / 74.9 %, all
-0.2064 / 67.6 %) is **in-sample**, because the shipped model is fitted on all 1389 rows. It proves the
-integration, not the accuracy. Quote the cross-validated table.
+For reference, the raw-label experiment is still worth recording: it reached 0.2198 MAE / 59.6 %
+within a fifth at tiers 11-17 (ISOR's own row is 0.2221 / 57.7 %), so per-chart placement matching is
+available if the product ever wants that convention. It is not what the display wants.
 
-### What was traded away: within-tier placement vs whole-tier agreement
+### Measuring on the user's library before shipping
 
-Agreement by whole tier (`floor(dp)` vs `floor(label)`) does **not** improve: 69.2 % → 68.2 % at
-11-17, 71.2 % → 68.7 % at 13-15, 67.0 % → 66.0 % at all tiers. The gains above are within-tier
-placement, which is exactly what the ±0.2 metric and every fractional delta on
-`benchmark.leoblack.top` measure — and exactly what the engine was 0.36 dan too high on.
-
-This points at a reference-convention fact worth writing down, because it makes the two corpora look
-like they disagree when they do not:
-
-- The REFORM library's calibration compares `dp` against **pack level + 0.5** (the band centre). By
-  that reference our bias was −0.06 in `testing30` — apparently calibrated.
-- Measured against the pack level itself, `dp − official` is **+0.44** on the same 71 charts.
-- Leo_Black's labels are per-chart and sit nearer the pack level than the band centre: mean label in
-  the 13 band 13.645, in the 14 band 14.188, and the corpus files whose names carry "[Nth Dan]" are
-  labelled N − 0.25 on average.
-
-So both corpora say the same thing — the engine reads about 0.4 high against the community's scale —
-and the library's "bias −0.06" was the +0.5 convention doing the work. After this layer the library
-summary will report a bias near −0.40 against pack level + 0.5. That is the reference moving, not the
-engine getting worse; the same summary already prints `dp − band floor` next to it for that reason.
-
-If the per-chart scale ever needs to be traded back, `IsorTuning.UseBoost = false` restores exactly
-`testing30` behaviour, and the `no-boost` bench row measures it.
+`testing32` also writes `Data/dan_calibration_features.tsv`: one row per chart with the model's 98
+feature values, keyed by hash. With that file, a candidate correction can be scored against the
+REFORM library's own 71 labels offline, before it is released — which is the loop that `testing31`
+should have gone through.
 
 ### Re-fitting
 
