@@ -112,3 +112,72 @@ back down by up to 0.4 dan where the REFORM library currently sits at -0.11 bias
 noise on one corpus traded against a known loss on the other, and the file is better left exactly as
 ISOR wrote it. The model layer is therefore closed — every block in it has been measured, and every
 one is earning its place.
+
+## Stage 4: the boosted residual layer (`testing31`)
+
+The ridge contract measures plenty and can only express one direction per feature. The corpus says
+where that is wrong, per chart, for 1389 charts. Stage 4 is the shortest path from those two facts to
+the labels: rather than porting ISOR's extractor (380 features, ~640 lines of prediction, a 2080-line
+strain module) the engine now fits the *residual* between its own output and the corpus labels, over
+the 98 features it already computes.
+
+- `tools/dan-bench` writes `data/dan-bench-features.csv` — one row per corpus chart with the engine's
+  own feature vector, the label, the pattern and the pre-boost dan. The workflow commits it, because
+  workflow artifacts are not readable from an agent's environment.
+- `tools/dan-fit/fit.py` fits 300 depth-3 trees on that residual, grouped 5-fold CV by chart name, and
+  writes `prelude/src/Calculator/Dan/config/dan_boost_model.json` (88 KB, 3296 nodes).
+- `Boost.fs` loads it and adds the prediction to the ridge output, capped at ±1.2 dan.
+
+### Cross-validated (the honest number)
+
+Folds are grouped by chart name without the rate suffix, so a rate variant never tests against its own
+base. `ours` is the shipped pipeline with the layer off.
+
+| band | n | ours ±0.2 | boost ±0.2 | ours MAE | boost MAE |
+| --- | --- | --- | --- | --- | --- |
+| dan 1-10 | 154 | 16.9 % | 23.4 % | 0.689 | 0.595 |
+| dan 11-12 | 65 | 15.4 % | 32.3 % | 0.640 | 0.565 |
+| dan 13-15 | 946 | 21.2 % | 64.1 % | 0.4211 | **0.1849** |
+| dan 16-18 | 72 | 25.0 % | 43.1 % | 0.425 | 0.307 |
+| tiers 11-17 | 1181 | 20.7 % | 59.6 % | 0.4358 | **0.2198** |
+| all | 1389 | 21.0 % | 54.6 % | 0.4651 | 0.2697 |
+
+Bench acceptance rule: exact rate at 13-15 21.2 % → 64.1 %, MAE at 11-17 0.4358 → 0.2198. It passes
+with room to spare, and it is the first change in this arc that does. For scale, ISOR's own published
+row for this corpus is 0.2221 / 57.7 % at tiers 11-17 and 0.2130 / 57.9 % at 13-15 — the same
+territory, reached by fitting our own features instead of porting theirs.
+
+The bench's `current` row (run `51440370442`: 11-17 0.1730 / 71.9 %, 13-15 0.1511 / 74.9 %, all
+0.2064 / 67.6 %) is **in-sample**, because the shipped model is fitted on all 1389 rows. It proves the
+integration, not the accuracy. Quote the cross-validated table.
+
+### What was traded away: within-tier placement vs whole-tier agreement
+
+Agreement by whole tier (`floor(dp)` vs `floor(label)`) does **not** improve: 69.2 % → 68.2 % at
+11-17, 71.2 % → 68.7 % at 13-15, 67.0 % → 66.0 % at all tiers. The gains above are within-tier
+placement, which is exactly what the ±0.2 metric and every fractional delta on
+`benchmark.leoblack.top` measure — and exactly what the engine was 0.36 dan too high on.
+
+This points at a reference-convention fact worth writing down, because it makes the two corpora look
+like they disagree when they do not:
+
+- The REFORM library's calibration compares `dp` against **pack level + 0.5** (the band centre). By
+  that reference our bias was −0.06 in `testing30` — apparently calibrated.
+- Measured against the pack level itself, `dp − official` is **+0.44** on the same 71 charts.
+- Leo_Black's labels are per-chart and sit nearer the pack level than the band centre: mean label in
+  the 13 band 13.645, in the 14 band 14.188, and the corpus files whose names carry "[Nth Dan]" are
+  labelled N − 0.25 on average.
+
+So both corpora say the same thing — the engine reads about 0.4 high against the community's scale —
+and the library's "bias −0.06" was the +0.5 convention doing the work. After this layer the library
+summary will report a bias near −0.40 against pack level + 0.5. That is the reference moving, not the
+engine getting worse; the same summary already prints `dp − band floor` next to it for that reason.
+
+If the per-chart scale ever needs to be traded back, `IsorTuning.UseBoost = false` restores exactly
+`testing30` behaviour, and the `no-boost` bench row measures it.
+
+### Re-fitting
+
+Any change that moves the pre-boost dan invalidates the model: re-run the bench (the dump refreshes
+itself), then `python3 tools/dan-fit/fit.py`, then check the `no-boost` and `current` rows of that
+same run. `tools/dan-fit/README.md` carries the recipe.
