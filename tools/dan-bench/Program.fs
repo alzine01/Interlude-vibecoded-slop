@@ -30,19 +30,13 @@ open Prelude.Formats.Osu
 /// Every entry differs from `current` in exactly one place
 let private variants : (string * IsorTuning) array =
     [|
-        // the ISOR model, all of its non-linear blocks on. This is what ships.
+        // the ISOR model, every block on. This is what ships.
         "current", IsorTuning.Current
 
-        // the trimmed 26 KB fit that shipped up to testing29, for comparison
-        "trimmed", { IsorTuning.Current with ModelName = "vsrg_ridge_model_trimmed.json" }
-
-        // same full model, linear heads only
-        "full-linear",
-        { IsorTuning.Current with
-            RidgeExtras = false }
-
-        // same full model without the level calibration curve
-        "full-no-anchors", { IsorTuning.Current with UseAnchors = false }
+        // the three blocks the model declares, isolated
+        "no-p2", { IsorTuning.Current with UseP2 = false }
+        "no-anchors", { IsorTuning.Current with UseAnchors = false }
+        "anchors-low-only", { IsorTuning.Current with AnchorMaxCenter = 16.0 }
     |]
 
 // ---------------------------------------------------------------------------------------------

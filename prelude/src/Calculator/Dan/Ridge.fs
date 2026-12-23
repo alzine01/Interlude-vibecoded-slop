@@ -545,12 +545,15 @@ module Ridge =
             with _ ->
                 corr_h
 
-    let private anchor_shift (a: RidgeAnchors) (base_dp: float) : float =
+    /// `max_center` > 0 drops the lobes centred above that level, so the curve can be asked to
+    /// calibrate only the band it was measured on.
+    let private anchor_shift (a: RidgeAnchors) (max_center: float) (base_dp: float) : float =
         let mutable acc = 0.0
 
         for j = 0 to min (a.Centers.Length) (a.Coef.Length) - 1 do
-            let d = (base_dp - a.Centers.[j]) / (if a.W = 0.0 then 1.0 else a.W)
-            acc <- acc + a.Coef.[j] * Math.Exp(-(d * d))
+            if max_center <= 0.0 || a.Centers.[j] <= max_center then
+                let d = (base_dp - a.Centers.[j]) / (if a.W = 0.0 then 1.0 else a.W)
+                acc <- acc + a.Coef.[j] * Math.Exp(-(d * d))
 
         acc
 
@@ -563,7 +566,9 @@ module Ridge =
         (entropy: float)
         (texture: Map<string, float>)
         (extras: bool)
+        (use_p2: bool)
         (use_anchors: bool)
+        (anchor_max_center: float)
         (subrank: RidgeSubrank)
         : float * float =
         match bio, current_model () with
@@ -588,7 +593,7 @@ module Ridge =
 
                         let corr_h =
                             match m.P2 with
-                            | Some p when extras -> p2_mix p v texture dp_base corr_h0
+                            | Some p when extras && use_p2 -> p2_mix p v texture dp_base corr_h0
                             | _ -> corr_h0
 
                         let corr_l = corr_l.Value
@@ -597,7 +602,7 @@ module Ridge =
 
                         let correction =
                             match m.Anchors with
-                            | Some a when extras && use_anchors -> ridge + anchor_shift a dp_base
+                            | Some a when extras && use_anchors -> ridge + anchor_shift a anchor_max_center dp_base
                             | _ -> ridge
 
                         Math.Round(dp_base + correction, 2), Math.Round(correction, 3)

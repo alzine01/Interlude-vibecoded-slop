@@ -26,6 +26,11 @@ type IsorTuning =
         /// whether the model's level calibration curve (`anchors`) is applied. It was fitted to a
         /// different engine's high-band bias, so it is separable.
         UseAnchors: bool
+        /// > 0 drops the anchor lobes centred above this level, so the curve can be limited to the
+        /// band it was measured on.
+        AnchorMaxCenter: float
+        /// whether the `p2` head for the overrated population is mixed in.
+        UseP2: bool
         WSrBase: float
         WSrGain: float
         WSrCap: float
@@ -45,6 +50,8 @@ type IsorTuning =
             ModelName = ""
             RidgeExtras = true
             UseAnchors = true
+            AnchorMaxCenter = 0.0
+            UseP2 = true
             WSrBase = 0.40
             WSrGain = 0.10
             WSrCap = 0.50
@@ -64,6 +71,8 @@ type IsorTuning =
             ModelName = ""
             RidgeExtras = true
             UseAnchors = true
+            AnchorMaxCenter = 0.0
+            UseP2 = true
             WSrBase = 0.50
             WSrGain = 0.25
             WSrCap = 0.80
@@ -670,7 +679,9 @@ module Isor =
                         (if tune.RidgeExtras then mask_entropy note_data else 0.0)
                         texture
                         tune.RidgeExtras
+                        tune.UseP2
                         tune.UseAnchors
+                        tune.AnchorMaxCenter
                         subrank
 
                 ridge_corr <- corr
