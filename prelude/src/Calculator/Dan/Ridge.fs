@@ -255,12 +255,18 @@ module Ridge =
 
     /// Which embedded model to score with. The default is ours; the DanOverlay one is a richer
     /// fit of the same feature contract and is reachable for A/B runs.
-    let private model_file = ref "vsrg_ridge_model.json"
+    let DEFAULT_MODEL = "vsrg_ridge_model.json"
+
+    let private model_file = ref DEFAULT_MODEL
     let private loaded: (string * RidgeModel option) option ref = ref None
 
+    /// Empty means "back to the shipped default" - it must never be a no-op, or whoever ran last
+    /// with another model leaves it selected for everyone after them.
     let select_model (file_name: string) : unit =
-        if file_name <> "" && file_name <> model_file.Value then
-            model_file.Value <- file_name
+        let target = if file_name = "" then DEFAULT_MODEL else file_name
+
+        if target <> model_file.Value then
+            model_file.Value <- target
             loaded.Value <- None
 
     let private current_model () : RidgeModel option =
@@ -557,6 +563,7 @@ module Ridge =
         (entropy: float)
         (texture: Map<string, float>)
         (extras: bool)
+        (use_anchors: bool)
         (subrank: RidgeSubrank)
         : float * float =
         match bio, current_model () with
@@ -590,7 +597,7 @@ module Ridge =
 
                         let correction =
                             match m.Anchors with
-                            | Some a when extras -> ridge + anchor_shift a dp_base
+                            | Some a when extras && use_anchors -> ridge + anchor_shift a dp_base
                             | _ -> ridge
 
                         Math.Round(dp_base + correction, 2), Math.Round(correction, 3)

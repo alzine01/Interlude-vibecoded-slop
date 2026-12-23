@@ -37,6 +37,12 @@ let private variants : (string * IsorTuning) array =
         "upstream-model",
         { IsorTuning.Current with ModelName = "vsrg_ridge_model_upstream.json" }
 
+        // same file without the level curve, which was fitted to their engine's high-band bias
+        "upstream-no-anchors",
+        { IsorTuning.Current with
+            ModelName = "vsrg_ridge_model_upstream.json"
+            UseAnchors = false }
+
         // same file, linear heads only, to see what the rbf/p2/anchors blocks are worth
         "upstream-linear",
         { IsorTuning.Current with

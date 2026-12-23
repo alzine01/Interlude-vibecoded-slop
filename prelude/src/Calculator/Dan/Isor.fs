@@ -23,6 +23,9 @@ type IsorTuning =
         /// true = use the model's optional non-linear blocks (`rbf_low`, `p2`, `anchors`) when it
         /// declares them, false = linear heads only.
         RidgeExtras: bool
+        /// whether the model's level calibration curve (`anchors`) is applied. It was fitted to a
+        /// different engine's high-band bias, so it is separable.
+        UseAnchors: bool
         WSrBase: float
         WSrGain: float
         WSrCap: float
@@ -41,6 +44,7 @@ type IsorTuning =
             LinX0 = 11.5
             ModelName = ""
             RidgeExtras = true
+            UseAnchors = true
             WSrBase = 0.40
             WSrGain = 0.10
             WSrCap = 0.50
@@ -59,6 +63,7 @@ type IsorTuning =
             LinX0 = 10.0
             ModelName = ""
             RidgeExtras = true
+            UseAnchors = true
             WSrBase = 0.50
             WSrGain = 0.25
             WSrCap = 0.80
@@ -665,6 +670,7 @@ module Isor =
                         (if tune.RidgeExtras then mask_entropy note_data else 0.0)
                         texture
                         tune.RidgeExtras
+                        tune.UseAnchors
                         subrank
 
                 ridge_corr <- corr
