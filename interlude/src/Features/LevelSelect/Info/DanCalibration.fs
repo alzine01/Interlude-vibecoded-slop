@@ -52,33 +52,56 @@ module DanCalibration =
             "kappa", 20.0
         ]
 
-    let private greek_pattern =
-        Regex(@"\b(alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa)\b", RegexOptions.IgnoreCase)
+    let private ordinal_pattern = Regex(@"^(\d{1,2})(?:st|nd|rd|th)$", RegexOptions.IgnoreCase)
 
-    let private numeric_pattern =
-        Regex(@"\b(1st|2nd|3rd|4th|5th|6th|7th|8th|9th|10th)\b", RegexOptions.IgnoreCase)
+    /// The dan marker of one tilde-delimited piece of a difficulty name: "Delta", "Zeta Speed",
+    /// "3rd", "Epsilon++". Only the first word counts, and it has to be a dan word on its own, so a
+    /// song called "Palette GAMMA" cannot claim to be a 13 while the chart is a 5th.
+    let private dan_of_token (token: string) : float option =
+        let word =
+            token
+                .Trim()
+                .Trim('+', '-')
+                .Split([| ' '; '\t' |], StringSplitOptions.RemoveEmptyEntries)
+            |> Array.tryHead
 
-    /// The dan a difficulty name claims, e.g. "Volcanic - Delta - (Marathon)" or "~ Epsilon ~"
+        match word with
+        | None -> None
+        | Some w ->
+            let w = w.Trim().ToLowerInvariant()
+
+            match greek |> List.tryPick (fun (candidate, dan) -> if candidate = w then Some dan else None) with
+            | Some dan -> Some dan
+            | None ->
+                let m = ordinal_pattern.Match w
+
+                if m.Success then
+                    Some(float (Int32.Parse(m.Groups.[1].Value, CultureInfo.InvariantCulture)))
+                else
+                    None
+
+    /// The dan a difficulty name claims, e.g. "Volcanic ~ Delta ~ (Marathon)" or "~ Epsilon ~".
+    /// REFORM names put the marker in its own tilde segment, so the segments are read from the end -
+    /// the marker is nearly always the one just before the trailing "(Marathon)". Names without
+    /// tildes fall back to scanning the whole name.
     let official_dan (difficulty_name: string) : float option =
-        let g = greek_pattern.Match difficulty_name
+        let segments =
+            difficulty_name.Split('~')
+            |> Array.map (fun s -> s.Trim())
+            |> Array.filter (fun s -> s <> "")
 
-        if g.Success then
-            let name = g.Value.ToLowerInvariant()
-            greek |> List.tryPick (fun (candidate, dan) -> if candidate = name then Some dan else None)
-        else
-            let n = numeric_pattern.Match difficulty_name
-
-            if n.Success then
-                Some(
-                    float (
-                        Int32.Parse(
-                            n.Value.Substring(0, n.Value.Length - 2),
-                            CultureInfo.InvariantCulture
-                        )
-                    )
-                )
-            else
+        let from_segments =
+            if segments.Length = 0 then
                 None
+            else
+                segments |> Array.rev |> Array.tryPick dan_of_token
+
+        match from_segments with
+        | Some dan -> Some dan
+        | None ->
+            // no tilde segments (or none of them carried a marker): scan every word of the name
+            difficulty_name.Split([| ' '; '\t' |], StringSplitOptions.RemoveEmptyEntries)
+            |> Array.tryPick dan_of_token
 
     /// "Dan ~ REFORM ~ StaminaMap Pack" -> "StaminaMap Pack"
     let private pack_of (title: string) : string =

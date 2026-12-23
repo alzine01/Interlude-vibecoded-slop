@@ -30,13 +30,14 @@ open Prelude.Formats.Osu
 /// Every entry differs from `current` in exactly one place
 let private variants : (string * IsorTuning) array =
     [|
-        // as shipped in testing28: learned lin_base engages around dan 10, ridge correction everywhere
+        // learned lin_base hands over at 11.5, so coefficients fitted on 11-and-up charts do not
+        // speak below the range they were fitted on
         "current", IsorTuning.Current
 
-        // the learned coefficients were fitted on 11-and-up charts; move the handover up and see
-        "learned-x10.5", { IsorTuning.Current with LinX0 = 10.5 }
-        "learned-x11", { IsorTuning.Current with LinX0 = 11.0 }
-        "learned-x11.5", { IsorTuning.Current with LinX0 = 11.5 }
+        // what testing28 shipped: handover at 10, i.e. the fit decides a dan and a half too early
+        "x10", { IsorTuning.Current with LinX0 = 10.0 }
+        "x11", { IsorTuning.Current with LinX0 = 11.0 }
+        "x12", { IsorTuning.Current with LinX0 = 12.0 }
     |]
 
 // ---------------------------------------------------------------------------------------------

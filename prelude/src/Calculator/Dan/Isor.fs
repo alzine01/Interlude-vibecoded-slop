@@ -33,7 +33,7 @@ type IsorTuning =
         {
             JackRescue = false
             ApplyLearned = true
-            LinX0 = 10.0
+            LinX0 = 11.5
             WSrBase = 0.40
             WSrGain = 0.10
             WSrCap = 0.50
