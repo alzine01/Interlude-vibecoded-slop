@@ -29,7 +29,7 @@ type IsorTuning =
     static member Current =
         {
             JackRescue = false
-            ApplyLearned = false
+            ApplyLearned = true
             WSrBase = 0.40
             WSrGain = 0.10
             WSrCap = 0.50
@@ -218,9 +218,9 @@ module Isor =
             ]
 
     // The learned layers - a per-skillset linear re-weighting of the three opinions, and a 98-feature
-    // ridge correction - used to add up to +0.53 dan on top of the ISOR blend, which is what moved
-    // labels around, so the blend decides and the ridge opinion is only logged. Whether that is still
-    // right for the model we ship is a question for tools/dan-bench (`IsorTuning.ApplyLearned`).
+    // ridge correction - were switched off in `testing14` because they added up to +0.53 dan on top of
+    // the blend. tools/dan-bench has since scored them on 1181 labelled charts: with them on, MAE
+    // falls 0.5142 -> 0.4535 and charts inside +-0.20 dan rise 17.7% -> 19.4%, so they are on again.
 
     let private BPM_GAIN = 0.06
     let private BPM_PURITY_K = 20.0

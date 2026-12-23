@@ -76,6 +76,25 @@ Conclusions:
 - Therefore **tuning is not where the 3x gap lives**. It has to be the structural pieces we lack:
   the learned ridge corrector, the rice model, and the per-skillset mixing arithmetic.
 
+### Stage 3a - the learned layer we already ship (1181 charts, tiers 11-17)
+
+| configuration | MAE | exact | close | bias |
+| --- | --- | --- | --- | --- |
+| **ridge layer on** | **0.4535** | **19.4 %** | **61.5 %** | +0.388 |
+| ridge on + upstream alpha/beta window | 0.4536 | 19.3 % | 61.5 % | +0.388 |
+| ridge off, upstream window | 0.5098 | 18.1 % | 53.9 % | +0.404 |
+| ridge off, as shipped before | 0.5142 | 17.7 % | 53.5 % | +0.409 |
+
+Turning the layer on is worth **0.061 MAE, +1.7 points of exact rate and +8 points of charts within
+0.50** - about 3.4 standard errors, on 1181 charts. Nothing in the plan so far has moved the number
+this much. `testing14` had switched the layer off because it was adding +0.53 dan on top of a blend
+that was itself wrong; with the blend where it is now, the correction helps.
+
+The alpha/beta window makes no difference once the layer is on (0.4535 vs 0.4536), so ours stays.
+
+**Adopted:** `IsorTuning.Current.ApplyLearned = true` from `testing28` onwards. The debug line no
+longer claims the ridge opinion is unused.
+
 ## Stages
 
 Each stage ends with a number, and a change is adopted only if it improves **exact rate at tiers
