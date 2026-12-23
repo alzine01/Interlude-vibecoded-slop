@@ -25,6 +25,38 @@ type RidgeBand =
         Mean: float array
         Scale: float array
         Beta: float array
+        Intercept: float
+    }
+
+/// Smooth non-linear low head, DanOverlay's `rbf_low`: z -> [z, exp(-gamma*||z-c||^2)] . beta + beta0.
+/// The linear corrector loses the most in the low band, and a Gaussian lift recovers part of it
+/// without introducing steps.
+type RidgeRbf =
+    {
+        Mean: float array
+        Scale: float array
+        Centers: float array array
+        Gamma: float
+        Beta: float array
+        Beta0: float
+    }
+
+/// `p2`: a head for the population the rulers overshoot, mixed in by a learned logistic weight.
+type RidgeP2 =
+    {
+        Keys: string array
+        Alpha: float
+        Mid: RidgeBand
+        Gate: RidgeBand
+    }
+
+/// `anchors`: a Gaussian calibration curve of the level only, so it can only move the bands it
+/// was fitted on.
+type RidgeAnchors =
+    {
+        Centers: float array
+        W: float
+        Coef: float array
     }
 
 type RidgeModel =
@@ -37,6 +69,10 @@ type RidgeModel =
         LinBase: Map<string, float array>
         LinBlendK: float
         LinBlendX0: float
+        RbfLow: RidgeRbf option
+        LowEntropy: bool
+        P2: RidgeP2 option
+        Anchors: RidgeAnchors option
     }
 
 module Ridge =
@@ -88,6 +124,9 @@ module Ridge =
     let private float_array (el: JsonElement) : float array =
         [| for v in el.EnumerateArray() -> v.GetDouble() |]
 
+    let private float_matrix (el: JsonElement) : float array array =
+        [| for row in el.EnumerateArray() -> float_array row |]
+
     let private parse_band (el: JsonElement) : RidgeBand option =
         match el.TryGetProperty("mean"), el.TryGetProperty("scale"), el.TryGetProperty("beta") with
         | (true, m), (true, s), (true, b) when m.ValueKind = JsonValueKind.Array ->
@@ -96,6 +135,7 @@ module Ridge =
                     Mean = float_array m
                     Scale = float_array s
                     Beta = float_array b
+                    Intercept = defaultArg (Config.try_get_float (el, "intercept")) 0.0
                 }
         | _ -> None
 
@@ -132,6 +172,72 @@ module Ridge =
                 defaultArg (Config.try_get_float (p, "k")) 8.0, defaultArg (Config.try_get_float (p, "x0")) 11.0
             | _ -> 8.0, 11.0
 
+        let rbf_low =
+            match root.TryGetProperty("rbf_low") with
+            | true, p when p.ValueKind = JsonValueKind.Object ->
+                match
+                    p.TryGetProperty("mean"),
+                    p.TryGetProperty("scale"),
+                    p.TryGetProperty("centers"),
+                    p.TryGetProperty("gamma"),
+                    p.TryGetProperty("beta")
+                with
+                | (true, m), (true, sc), (true, ce), (true, ga), (true, be) ->
+                    Some
+                        {
+                            Mean = float_array m
+                            Scale = float_array sc
+                            Centers = float_matrix ce
+                            Gamma = ga.GetDouble()
+                            Beta = float_array be
+                            Beta0 = defaultArg (Config.try_get_float (p, "beta0")) 0.0
+                        }
+                | _ -> None
+            | _ -> None
+
+        let low_entropy =
+            match root.TryGetProperty("low_entropy") with
+            | true, p -> p.ValueKind = JsonValueKind.True
+            | _ -> false
+
+        let p2 =
+            match root.TryGetProperty("p2") with
+            | true, p when p.ValueKind = JsonValueKind.Object ->
+                let band_of (name: string) =
+                    match p.TryGetProperty(name) with
+                    | true, b when b.ValueKind = JsonValueKind.Object -> parse_band b
+                    | _ -> None
+
+                match band_of "mid", band_of "gate" with
+                | Some mid, Some gate ->
+                    Some
+                        {
+                            Keys =
+                                match p.TryGetProperty("texture_keys") with
+                                | true, k when k.ValueKind = JsonValueKind.Array ->
+                                    [| for v in k.EnumerateArray() -> v.GetString() |]
+                                | _ -> [||]
+                            Alpha = defaultArg (Config.try_get_float (p, "alpha")) 0.0
+                            Mid = mid
+                            Gate = gate
+                        }
+                | _ -> None
+            | _ -> None
+
+        let anchors =
+            match root.TryGetProperty("anchors") with
+            | true, p when p.ValueKind = JsonValueKind.Object ->
+                match p.TryGetProperty("centers"), p.TryGetProperty("coef") with
+                | (true, c), (true, a) ->
+                    Some
+                        {
+                            Centers = float_array c
+                            W = defaultArg (Config.try_get_float (p, "w")) 0.5
+                            Coef = float_array a
+                        }
+                | _ -> None
+            | _ -> None
+
         {
             FeatureSet = feature_set
             Dual = dual
@@ -141,21 +247,41 @@ module Ridge =
             LinBase = lin_base
             LinBlendK = blend_k
             LinBlendX0 = blend_x0
+            RbfLow = rbf_low
+            LowEntropy = low_entropy
+            P2 = p2
+            Anchors = anchors
         }
 
-    let private model: Lazy<RidgeModel option> =
-        lazy
-            (try
-                match Config.load_json "vsrg_ridge_model.json" with
-                | Some doc ->
-                    let m = parse_model doc.RootElement
-                    doc.Dispose()
-                    Some m
-                | None -> None
-             with _ ->
-                 None)
+    /// Which embedded model to score with. The default is ours; the DanOverlay one is a richer
+    /// fit of the same feature contract and is reachable for A/B runs.
+    let private model_file = ref "vsrg_ridge_model.json"
+    let private loaded: (string * RidgeModel option) option ref = ref None
 
-    let is_available () : bool = model.Value.IsSome
+    let select_model (file_name: string) : unit =
+        if file_name <> "" && file_name <> model_file.Value then
+            model_file.Value <- file_name
+            loaded.Value <- None
+
+    let private current_model () : RidgeModel option =
+        match loaded.Value with
+        | Some (name, m) when name = model_file.Value -> m
+        | _ ->
+            let m =
+                try
+                    match Config.load_json model_file.Value with
+                    | Some doc ->
+                        let m = parse_model doc.RootElement
+                        doc.Dispose()
+                        Some m
+                    | None -> None
+                with _ ->
+                    None
+
+            loaded.Value <- Some(model_file.Value, m)
+            m
+
+    let is_available () : bool = (current_model ()).IsSome
 
     let private stat (stats: Map<string, float>) (key: string) : float =
         match Map.tryFind key stats with
@@ -338,28 +464,135 @@ module Ridge =
 
     let private clip_cap (x: float) : float = max (-RIDGE_CAP) (min RIDGE_CAP x)
 
+    let private standardise (mean: float array) (scale: float array) (v: float array) : float array =
+        Array.init v.Length (fun i ->
+            let s = if scale.[i] = 0.0 || Double.IsNaN scale.[i] then 1.0 else scale.[i]
+            (v.[i] - mean.[i]) / s)
+
+    /// beta is [weights..., intercept] for these heads
+    let private dot_tail (v: float array) (beta: float array) : float =
+        if beta.Length = 0 then
+            0.0
+        else
+            let n = min v.Length (beta.Length - 1)
+            let mutable acc = beta.[beta.Length - 1]
+
+            for i = 0 to n - 1 do
+                acc <- acc + v.[i] * beta.[i]
+
+            acc
+
+    let private rbf_low_value (r: RidgeRbf) (v: float array) (entropy: float) (use_entropy: bool) : float option =
+        let vl = if use_entropy then Array.append v [| entropy |] else v
+
+        if vl.Length <> r.Mean.Length || r.Scale.Length <> vl.Length then
+            None
+        else
+            let z = standardise r.Mean r.Scale vl
+            let f = Array.zeroCreate (z.Length + r.Centers.Length)
+
+            Array.blit z 0 f 0 z.Length
+
+            for k = 0 to r.Centers.Length - 1 do
+                let c = r.Centers.[k]
+                let mutable d2 = 0.0
+
+                if c.Length = z.Length then
+                    for i = 0 to z.Length - 1 do
+                        let d = z.[i] - c.[i]
+                        d2 <- d2 + d * d
+
+                f.[z.Length + k] <- Math.Exp(-r.Gamma * d2)
+
+            if f.Length <> r.Beta.Length then
+                None
+            else
+                let mutable acc = r.Beta0
+
+                for i = 0 to f.Length - 1 do
+                    acc <- acc + f.[i] * r.Beta.[i]
+
+                Some acc
+
+    /// corr_h <- (1 - alpha*p) * corr_h + alpha*p * corr_mid, with p a learned logistic gate. Any
+    /// shape mismatch falls back to the plain high head rather than to a different answer.
+    let private p2_mix (p: RidgeP2) (v: float array) (texture: Map<string, float>) (dp_base: float) (corr_h: float) : float =
+        if p.Alpha <= 0.0 then
+            corr_h
+        else
+            try
+                let tex = p.Keys |> Array.map (fun k -> defaultArg (Map.tryFind k texture) 0.0)
+                let vx = Array.append v tex
+
+                if vx.Length <> p.Mid.Mean.Length || vx.Length <> p.Mid.Scale.Length then
+                    corr_h
+                else
+                    let cm = clip_cap (dot_tail (standardise p.Mid.Mean p.Mid.Scale vx) p.Mid.Beta)
+                    let vg = Array.append vx [| dp_base; dp_base * dp_base / 10.0 |]
+
+                    if vg.Length <> p.Gate.Mean.Length || vg.Length <> p.Gate.Scale.Length then
+                        corr_h
+                    else
+                        let lg = min 30.0 (max -30.0 (dot_tail (standardise p.Gate.Mean p.Gate.Scale vg) p.Gate.Beta))
+                        let pv = 1.0 / (1.0 + Math.Exp(-lg))
+                        (1.0 - p.Alpha * pv) * corr_h + p.Alpha * pv * cm
+            with _ ->
+                corr_h
+
+    let private anchor_shift (a: RidgeAnchors) (base_dp: float) : float =
+        let mutable acc = 0.0
+
+        for j = 0 to min (a.Centers.Length) (a.Coef.Length) - 1 do
+            let d = (base_dp - a.Centers.[j]) / (if a.W = 0.0 then 1.0 else a.W)
+            acc <- acc + a.Coef.[j] * Math.Exp(-(d * d))
+
+        acc
+
     let apply_correction
         (dp_base: float)
         (bio: BioResult option)
         (msd: MsdScores option)
         (sunny: Sunny.Result)
         (purity: float)
+        (entropy: float)
+        (texture: Map<string, float>)
+        (extras: bool)
         (subrank: RidgeSubrank)
         : float * float =
-        match bio, model.Value with
+        match bio, current_model () with
         | Some b, Some m ->
             try
                 let v = feature_vector m.FeatureSet b msd sunny purity subrank
 
                 match m.Dual, m.High, m.Low, m.Single with
                 | true, Some high, Some low, _ ->
-                    if not (band_ok high v) || not (band_ok low v) then
+                    let corr_l =
+                        match m.RbfLow with
+                        | Some r when extras ->
+                            match rbf_low_value r v entropy m.LowEntropy with
+                            | Some c -> Some(clip_cap c)
+                            | None -> if band_ok low v then Some(clip_cap (band_dot low v)) else None
+                        | _ -> if band_ok low v then Some(clip_cap (band_dot low v)) else None
+
+                    if not (band_ok high v) || corr_l.IsNone then
                         dp_base, 0.0
                     else
-                        let corr_h = clip_cap (band_dot high v)
-                        let corr_l = clip_cap (band_dot low v)
+                        let corr_h0 = clip_cap (band_dot high v)
+
+                        let corr_h =
+                            match m.P2 with
+                            | Some p when extras -> p2_mix p v texture dp_base corr_h0
+                            | _ -> corr_h0
+
+                        let corr_l = corr_l.Value
                         let g = sigmoid dp_base 4.0 10.0
-                        let correction = g * corr_h + (1.0 - g) * corr_l
+                        let ridge = g * corr_h + (1.0 - g) * corr_l
+
+                        let correction =
+                            match m.Anchors with
+                            | Some a when extras -> ridge + anchor_shift a dp_base
+                            | _ -> ridge
+
                         Math.Round(dp_base + correction, 2), Math.Round(correction, 3)
                 | false, _, _, Some single ->
                     if not (band_ok single v) then
@@ -376,7 +609,7 @@ module Ridge =
         (triang_dp: float, dp_sr: float, dp_choke: float, dp_msd: float, sk_key: string, x0: float)
         : float
         =
-        match model.Value with
+        match current_model () with
         | Some m when not m.LinBase.IsEmpty ->
             let coef =
                 match Map.tryFind sk_key m.LinBase with

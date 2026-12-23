@@ -18,6 +18,11 @@ type IsorTuning =
         /// Dan at which the learned lin_base starts taking over from the ISOR blend. The coefficients
         /// were fitted on 11-and-up charts, so this is where they are allowed to speak.
         LinX0: float
+        /// Which embedded ridge model to score with. Empty means the default.
+        ModelName: string
+        /// true = use the model's optional non-linear blocks (`rbf_low`, `p2`, `anchors`) when it
+        /// declares them, false = linear heads only.
+        RidgeExtras: bool
         WSrBase: float
         WSrGain: float
         WSrCap: float
@@ -34,6 +39,8 @@ type IsorTuning =
             JackRescue = false
             ApplyLearned = true
             LinX0 = 11.5
+            ModelName = ""
+            RidgeExtras = true
             WSrBase = 0.40
             WSrGain = 0.10
             WSrCap = 0.50
@@ -50,6 +57,8 @@ type IsorTuning =
             JackRescue = true
             ApplyLearned = true
             LinX0 = 10.0
+            ModelName = ""
+            RidgeExtras = true
             WSrBase = 0.50
             WSrGain = 0.25
             WSrCap = 0.80
@@ -68,8 +77,49 @@ module Isor =
     let private tuning = ref IsorTuning.Current
 
     /// Swap the tunable constants (used by the benchmark harness to A/B configurations)
-    let set_tuning (value: IsorTuning) : unit = tuning.Value <- value
+    let set_tuning (value: IsorTuning) : unit =
+        Ridge.select_model value.ModelName
+        tuning.Value <- value
     let current_tuning () : IsorTuning = tuning.Value
+
+    /// Normalised Shannon entropy of consecutive row-mask bigrams: high where the reading pattern
+    /// keeps changing, low for repetitive streams and jacks. Rate invariant - it reads masks, not
+    /// timing. The low ridge head declares it as one extra column.
+    let private mask_entropy (note_data: NoteData) : float =
+        let masks = ResizeArray<int>()
+
+        for row in note_data.Notes do
+            let mutable m = 0
+
+            for i = 0 to row.Data.Length - 1 do
+                match row.Data.[i] with
+                | NoteType.NOTHING -> ()
+                | NoteType.HOLDBODY -> ()
+                | _ -> m <- m ||| (1 <<< i)
+
+            masks.Add m
+
+        let n = masks.Count
+
+        if n < 10 then
+            0.0
+        else
+            let counts = Dictionary<int * int, int>()
+
+            for i = 0 to n - 2 do
+                let key = (masks.[i], masks.[i + 1])
+                counts.[key] <- (match counts.TryGetValue key with | true, c -> c + 1 | _ -> 1)
+
+            let tot = float (n - 1)
+            let mutable h = 0.0
+
+            for kv in counts do
+                let p = float kv.Value / tot
+                h <- h - p * Math.Log(p, 2.0)
+
+            let denom = Math.Log(float (min (n - 1) 225), 2.0)
+
+            if denom > 0.0 then h / denom else 0.0
 
     let private SKILLSET_SR_MEANS =
         Map.ofList
@@ -596,8 +646,26 @@ module Isor =
                         Bpm = bpm_base
                     }
 
+                let texture =
+                    Map.ofList
+                        [
+                            "nps_active_cv", features.NpsActiveCv
+                            "density_cv", features.DensityCv
+                            "timing_irregularity", features.TimingIrregularity
+                            "minijack_ratio", features.MinijackRatio
+                        ]
+
                 let corrected, corr =
-                    Ridge.apply_correction learned_base_dp bio msd sunny features.StreamPurity subrank
+                    Ridge.apply_correction
+                        learned_base_dp
+                        bio
+                        msd
+                        sunny
+                        features.StreamPurity
+                        (if tune.RidgeExtras then mask_entropy note_data else 0.0)
+                        texture
+                        tune.RidgeExtras
+                        subrank
 
                 ridge_corr <- corr
 

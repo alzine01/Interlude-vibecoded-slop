@@ -103,6 +103,7 @@
     <Compile Include="Calculator\Dan\Isor.fs" />
     <Compile Include="Calculator\Dan\DanCalc.fs" />
     <EmbeddedResource Include="Calculator\Dan\config\vsrg_ridge_model.json" />
+    <EmbeddedResource Include="Calculator\Dan\config\vsrg_ridge_model_upstream.json" />
     <EmbeddedResource Include="Calculator\Dan\config\ln_course_profiles.json" />
     <EmbeddedResource Include="Calculator\Dan\config\sr_means_7k.json" />
     <Compile Include="Calculator\Patterns\Density.fs" />

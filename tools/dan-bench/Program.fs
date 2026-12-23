@@ -30,14 +30,18 @@ open Prelude.Formats.Osu
 /// Every entry differs from `current` in exactly one place
 let private variants : (string * IsorTuning) array =
     [|
-        // learned lin_base hands over at 11.5, so coefficients fitted on 11-and-up charts do not
-        // speak below the range they were fitted on
+        // as shipped in testing29: our own 26 KB model
         "current", IsorTuning.Current
 
-        // what testing28 shipped: handover at 10, i.e. the fit decides a dan and a half too early
-        "x10", { IsorTuning.Current with LinX0 = 10.0 }
-        "x11", { IsorTuning.Current with LinX0 = 11.0 }
-        "x12", { IsorTuning.Current with LinX0 = 12.0 }
+        // DanOverlay's 236 KB model into the same feature contract, non-linear blocks included
+        "upstream-model",
+        { IsorTuning.Current with ModelName = "vsrg_ridge_model_upstream.json" }
+
+        // same file, linear heads only, to see what the rbf/p2/anchors blocks are worth
+        "upstream-linear",
+        { IsorTuning.Current with
+            ModelName = "vsrg_ridge_model_upstream.json"
+            RidgeExtras = false }
     |]
 
 // ---------------------------------------------------------------------------------------------
