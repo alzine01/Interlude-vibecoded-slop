@@ -103,7 +103,10 @@
     <Compile Include="Calculator\Dan\Isor.fs" />
     <Compile Include="Calculator\Dan\DanCalc.fs" />
     <EmbeddedResource Include="Calculator\Dan\config\vsrg_ridge_model.json" />
-    <EmbeddedResource Include="Calculator\Dan\config\vsrg_ridge_model_upstream.json" />
+    <!-- DanOverlay's full ISOR model (MIT, github.com/acarranzao1a-png/Dan-Overlay) scores the
+         same 98 feature keys this engine extracts, and its optional rbf_low / low_entropy / p2 /
+         anchors blocks are what make it better than the trimmed fit beside it. -->
+    <EmbeddedResource Include="Calculator\Dan\config\vsrg_ridge_model_trimmed.json" />
     <EmbeddedResource Include="Calculator\Dan\config\ln_course_profiles.json" />
     <EmbeddedResource Include="Calculator\Dan\config\sr_means_7k.json" />
     <Compile Include="Calculator\Patterns\Density.fs" />

@@ -30,24 +30,19 @@ open Prelude.Formats.Osu
 /// Every entry differs from `current` in exactly one place
 let private variants : (string * IsorTuning) array =
     [|
-        // as shipped in testing29: our own 26 KB model
+        // the ISOR model, all of its non-linear blocks on. This is what ships.
         "current", IsorTuning.Current
 
-        // DanOverlay's 236 KB model into the same feature contract, non-linear blocks included
-        "upstream-model",
-        { IsorTuning.Current with ModelName = "vsrg_ridge_model_upstream.json" }
+        // the trimmed 26 KB fit that shipped up to testing29, for comparison
+        "trimmed", { IsorTuning.Current with ModelName = "vsrg_ridge_model_trimmed.json" }
 
-        // same file without the level curve, which was fitted to their engine's high-band bias
-        "upstream-no-anchors",
+        // same full model, linear heads only
+        "full-linear",
         { IsorTuning.Current with
-            ModelName = "vsrg_ridge_model_upstream.json"
-            UseAnchors = false }
-
-        // same file, linear heads only, to see what the rbf/p2/anchors blocks are worth
-        "upstream-linear",
-        { IsorTuning.Current with
-            ModelName = "vsrg_ridge_model_upstream.json"
             RidgeExtras = false }
+
+        // same full model without the level calibration curve
+        "full-no-anchors", { IsorTuning.Current with UseAnchors = false }
     |]
 
 // ---------------------------------------------------------------------------------------------
