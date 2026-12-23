@@ -15,6 +15,9 @@ on:
       - 'tools/dan-bench/**'
       - '.github/workflows/dan-bench.yml'
 
+permissions:
+  contents: write
+
 jobs:
   bench:
     runs-on: windows-latest
@@ -24,6 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           submodules: recursive
+          ref: ${{ github.ref_name }}
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v4
@@ -79,6 +83,20 @@ jobs:
             Write-Host "::notice::$msg"
             if (Test-Path dan-bench-results.csv) { Write-Host "::notice::results csv rows: $((Get-Content dan-bench-results.csv).Count)" }
           }
+
+      # The feature dump is the training data for fitting our own model: agents cannot read workflow
+      # artifacts, so the branch itself is the channel.
+      - name: Commit the feature dump
+        shell: pwsh
+        run: |
+          if (-not (Test-Path dan-bench-features.csv)) { Write-Host "no feature dump"; exit 0 }
+          git config user.name "dan-bench"
+          git config user.email "dan-bench@users.noreply.github.com"
+          New-Item -ItemType Directory -Force -Path data | Out-Null
+          Move-Item -Force dan-bench-features.csv data/dan-bench-features.csv
+          git add data/dan-bench-features.csv
+          git commit -m "dan-bench: refresh the feature dump" -q
+          git push origin "HEAD:${{ github.ref_name }}"
 
       - name: Upload results
         if: always()

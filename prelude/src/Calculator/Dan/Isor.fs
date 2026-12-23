@@ -637,6 +637,7 @@ module Isor =
         let dual_low = Ridge.is_available ()
 
         let mutable ridge_corr = 0.0
+        let mutable ridge_features: float array = [||]
 
         let mutable dp =
             if
@@ -669,7 +670,7 @@ module Isor =
                             "minijack_ratio", features.MinijackRatio
                         ]
 
-                let corrected, corr =
+                let corrected, corr, fvec =
                     Ridge.apply_correction
                         learned_base_dp
                         bio
@@ -685,6 +686,7 @@ module Isor =
                         subrank
 
                 ridge_corr <- corr
+                ridge_features <- fvec
 
                 if tune.ApplyLearned then corrected else base_dp
             else
@@ -765,6 +767,7 @@ module Isor =
                 TriangDp = triang_dp
                 BaseDp = learned_base_dp
                 RidgeCorr = Math.Round(ridge_corr, 3)
+                RidgeFeatures = ridge_features
                 FinalDp = dp
             }
 

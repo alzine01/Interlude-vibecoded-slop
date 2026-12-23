@@ -43,6 +43,9 @@ type DanDebug =
         TriangDp: float
         BaseDp: float
         RidgeCorr: float
+        /// the model's own feature vector for this chart, for offline fitting. Empty when there is
+        /// no model or no biomechanical analysis to feed it.
+        RidgeFeatures: float array
         FinalDp: float
     }
 

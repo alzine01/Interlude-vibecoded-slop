@@ -140,6 +140,7 @@ type private Sample =
         Choke: float
         Msd: float
         HasMsd: bool
+        Features: float array
     }
 
 type private Metrics =
@@ -271,6 +272,7 @@ let main (argv: string array) : int =
                                         Choke = (match debug with Some d -> d.ChokeNps | None -> 0.0)
                                         Msd = (match debug with Some d -> d.MsdOverall | None -> 0.0)
                                         HasMsd = (match debug with Some d -> d.HasMsd | None -> false)
+                                        Features = (match debug with Some d -> d.RidgeFeatures | None -> [||])
                                     }
                                 )
 
@@ -280,6 +282,41 @@ let main (argv: string array) : int =
         Isor.set_tuning IsorTuning.Current
 
         let all = results |> Array.map (fun r -> r.ToArray())
+
+        // The model's own feature vector per chart, so a model can be fitted offline against the
+        // same labels this bench scores on. Workflow logs and artifacts are not readable from an
+        // agent, so the workflow commits this file back to the branch instead.
+        let feat_csv = "dan-bench-features.csv"
+
+        (try
+            let width =
+                all.[0] |> Array.map (fun s -> s.Features.Length) |> Array.max
+
+            use w = new StreamWriter(feat_csv, false, UTF8Encoding false)
+            let sb = StringBuilder()
+
+            sb.Append("name,expected,pattern,got") |> ignore
+
+            for i in 0 .. width - 1 do
+                sb.Append(",f").Append(i) |> ignore
+
+            w.WriteLine(sb.ToString())
+
+            for s in all.[0] do
+                let sb = StringBuilder()
+                sb.Append('"').Append(s.Name.Replace("\"", "\"\"")).Append('"').Append(',').Append(s.Expected.ToString("F2", CultureInfo.InvariantCulture)).Append(',') |> ignore
+                sb.Append('"').Append(s.Pattern).Append('"').Append(',') |> ignore
+                sb.Append(s.Got.ToString("F2", CultureInfo.InvariantCulture)) |> ignore
+
+                for i in 0 .. width - 1 do
+                    let v = if i < s.Features.Length then s.Features.[i] else 0.0
+                    sb.Append(',').Append(v.ToString("F4", CultureInfo.InvariantCulture)) |> ignore
+
+                w.WriteLine(sb.ToString())
+
+            printfn "feature dump: %s (%i rows x %i features)" feat_csv all.[0].Length width
+         with e ->
+             printfn "feature dump failed: %s" e.Message)
         printfn ""
         printfn "=== dan-bench: Prelude dan calculator vs Leo_Black corpus ==="
         printfn "labelled %i, labelled+parsed %i, skipped (parse %i, convert %i, analysis %i), unlabelled files %i, %.0fs"

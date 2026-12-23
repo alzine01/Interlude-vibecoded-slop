@@ -570,7 +570,7 @@ module Ridge =
         (use_anchors: bool)
         (anchor_max_center: float)
         (subrank: RidgeSubrank)
-        : float * float =
+        : float * float * float array =
         match bio, current_model () with
         | Some b, Some m ->
             try
@@ -587,7 +587,7 @@ module Ridge =
                         | _ -> if band_ok low v then Some(clip_cap (band_dot low v)) else None
 
                     if not (band_ok high v) || corr_l.IsNone then
-                        dp_base, 0.0
+                        dp_base, 0.0, v
                     else
                         let corr_h0 = clip_cap (band_dot high v)
 
@@ -605,17 +605,17 @@ module Ridge =
                             | Some a when extras && use_anchors -> ridge + anchor_shift a anchor_max_center dp_base
                             | _ -> ridge
 
-                        Math.Round(dp_base + correction, 2), Math.Round(correction, 3)
+                        Math.Round(dp_base + correction, 2), Math.Round(correction, 3), v
                 | false, _, _, Some single ->
                     if not (band_ok single v) then
-                        dp_base, 0.0
+                        dp_base, 0.0, v
                     else
                         let correction = clip_cap (band_dot single v)
-                        Math.Round(dp_base + correction, 2), Math.Round(correction, 3)
-                | _ -> dp_base, 0.0
+                        Math.Round(dp_base + correction, 2), Math.Round(correction, 3), v
+                | _ -> dp_base, 0.0, v
             with _ ->
-                dp_base, 0.0
-        | _ -> dp_base, 0.0
+                dp_base, 0.0, [||]
+        | _ -> dp_base, 0.0, [||]
 
     let lin_base_blend
         (triang_dp: float, dp_sr: float, dp_choke: float, dp_msd: float, sk_key: string, x0: float)
