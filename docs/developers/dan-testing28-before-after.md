@@ -106,10 +106,29 @@ base over to coefficients fitted on 11-and-up charts.
 | 11.5 | 0.4524 | 19.6 % | 0.4913 | 19.7 % |
 
 Tiers 13-15 are identical in all four (x0 does not reach there), and the spread at 11-17 is a
-thousandth of a dan against a standard error of about 0.018. **The handover point is not the problem**,
-so nothing was changed: 11.5 is nominally best and every one of the differences is inside the noise.
-The dan-10 regression is therefore the ridge correction's amplitude at that level, not which base is
-under it — the next knob to test is the correction's strength below dan 11, not its starting point.
+thousandth of a dan against a standard error of about 0.018 — on tiers 11-17 alone this is a wash.
+
+The all-tier column is not a wash, and it says where the difference is. Re-run with the candidate as
+`current` so the per-tier table prints (run `51407944611`, 529 s), handover 11.5 against the 10.0 that
+`testing28` shipped:
+
+| tier | n | MAE at 10.0 | MAE at 11.5 | exact at 10.0 | exact at 11.5 | bias at 10.0 | bias at 11.5 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 8 | 15 | 0.9123 | 0.8783 | 6.7 % | 6.7 % | +0.015 | −0.019 |
+| 9 | 23 | 0.8399 | **0.7260** | 17.4 % | 21.7 % | +0.288 | +0.154 |
+| 10 | 48 | 0.9121 | **0.6654** | 10.4 % | **27.1 %** | +0.652 | +0.350 |
+| 11 | 47 | 0.8253 | **0.7885** | 10.6 % | **14.9 %** | +0.462 | +0.267 |
+| 12 | 71 | 0.5597 | 0.5663 | 11.3 % | 11.3 % | +0.387 | +0.365 |
+| 13-17 | 1077 | - | identical to ±0.007 | - | - | - | - |
+
+Tier 10 is back to where `testing27` had it (0.645 / 29.2 % / +0.305), tiers 9 and 11 gain a tenth of
+a dan, tier 12 gives back 0.007, and 13-17 do not move. The mechanism is the one suspected: the
+`lin_base` coefficients are fitted on 11-and-up charts, and a sigmoid centred on dan 10 gave them half
+the say a full dan below their range.
+
+**Adopted:** `IsorTuning.Current.LinX0 = 11.5` ships in `testing29`. x0 = 12 measures 0.0022 MAE better
+across 11-17, which is an eighth of a standard error, so the boundary sits where the evidence does and
+`x12` stays a bench variant rather than a shipped guess.
 
 ## Data error found in the scan
 
@@ -118,3 +137,16 @@ opinions of 5.75 / 5.32 / 21.8 and a difficulty name that says 5th. Every other 
 says dan 5, so the official dan was parsed wrong for that file — it is excluded from the tables above
 (it alone was worth 1.05 → 1.05 rms of the whole library). The REST of the scan looks clean: no other
 row is off its label by more than 2.
+
+
+## Also fixed in `testing29`: the label parser
+
+`official_dan` read the dan marker as a substring of the whole difficulty name, Greek word first. That
+is how `Palette GAMMA ~ 5th ~ (Marathon)` — GAMMA in the song title, 5th in the dan slot — was rated at
+dan 13 in every calibration export, standing out as a 7.5 dan miss and poisoning the fit tables.
+
+The marker is the tilde segment just before the trailing `(Marathon)`, so the parser now reads the
+segments from the end and takes the *first word* of each, accepting it only if that word is a Greek dan
+or an ordinal on its own. Replayed against the 71-chart export it changes exactly one row (13 → 5) and
+keeps every other chart, including the `~ Zeta Speed ~` and `~ Eta Tech ~` forms where the marker and
+the skillset share a segment.
