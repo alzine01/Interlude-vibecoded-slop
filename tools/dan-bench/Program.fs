@@ -18,6 +18,7 @@ module DanBench.Program
 
 open System
 open System.Collections.Generic
+open System.IO
 open System.Globalization
 open System.Text
 open Prelude
