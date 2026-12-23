@@ -95,6 +95,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path data | Out-Null
           Move-Item -Force dan-bench-features.csv data/dan-bench-features.csv
           git add data/dan-bench-features.csv
+          git diff --cached --quiet
+          if ($LASTEXITCODE -eq 0) { Write-Host "feature dump unchanged"; exit 0 }
           git commit -m "dan-bench: refresh the feature dump" -q
           git push origin "HEAD:${{ github.ref_name }}"
 
