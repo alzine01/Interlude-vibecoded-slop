@@ -91,3 +91,24 @@ it is a property of the two corpora, not of the calculator.
 Two things this run also settled: `Palette GAMMA ~ 5th ~` now parses as dan 5 rather than 13 (the
 label fix from `testing29` confirmed on real data), and the two charts that had vanished from the
 previous export are back, so that was a transient import, not data loss.
+
+## Auditing the blocks (run `51428173205`)
+
+Every block is now separable, so this asks whether each one earns its place on 1181 charts at tiers
+11-17 rather than trusting the file:
+
+| configuration | MAE | exact | 13-15 MAE | 13-15 exact | all tiers MAE | all tiers exact |
+| --- | --- | --- | --- | --- | --- | --- |
+| as shipped (all blocks) | 0.4358 | 20.7 % | 0.4204 | 21.3 % | 0.4651 | 20.8 % |
+| `p2` off | 0.4407 | 19.9 % | 0.4234 | 20.6 % | 0.4715 | 20.1 % |
+| `anchors` off | 0.4456 | 20.2 % | 0.4316 | 20.4 % | 0.4754 | 20.3 % |
+| anchors below dan 16 only | 0.4331 | 21.0 % | 0.4199 | 21.3 % | 0.4613 | 21.3 % |
+
+`p2` is worth 0.005 MAE and 0.8 points of exact rate, `anchors` 0.010 and 0.5 points. Both stay.
+
+Cutting the anchor lobes above dan 16 — the ones that exist because *their* engine reads low up there
+— measures 0.0027 MAE better, which is a fifth of a standard error, and it would pull our own 16+ band
+back down by up to 0.4 dan where the REFORM library currently sits at -0.11 bias. Not shipped: it is
+noise on one corpus traded against a known loss on the other, and the file is better left exactly as
+ISOR wrote it. The model layer is therefore closed — every block in it has been measured, and every
+one is earning its place.
