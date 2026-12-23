@@ -372,7 +372,10 @@ module Ridge =
                 dp_base, 0.0
         | _ -> dp_base, 0.0
 
-    let lin_base_blend (triang_dp: float, dp_sr: float, dp_choke: float, dp_msd: float, sk_key: string) : float =
+    let lin_base_blend
+        (triang_dp: float, dp_sr: float, dp_choke: float, dp_msd: float, sk_key: string, x0: float)
+        : float
+        =
         match model.Value with
         | Some m when not m.LinBase.IsEmpty ->
             let coef =
@@ -386,7 +389,7 @@ module Ridge =
             match coef with
             | Some c ->
                 let base_lin = c.[0] + c.[1] * dp_sr + c.[2] * dp_choke + c.[3] * dp_msd
-                let w = sigmoid triang_dp m.LinBlendK m.LinBlendX0
+                let w = sigmoid triang_dp m.LinBlendK x0
                 w * base_lin + (1.0 - w) * triang_dp
             | None -> triang_dp
         | _ -> triang_dp

@@ -15,6 +15,9 @@ type IsorTuning =
         JackRescue: bool
         /// false = use the ISOR blend; true = let the ridge model (lin_base + correction) decide
         ApplyLearned: bool
+        /// Dan at which the learned lin_base starts taking over from the ISOR blend. The coefficients
+        /// were fitted on 11-and-up charts, so this is where they are allowed to speak.
+        LinX0: float
         WSrBase: float
         WSrGain: float
         WSrCap: float
@@ -30,6 +33,7 @@ type IsorTuning =
         {
             JackRescue = false
             ApplyLearned = true
+            LinX0 = 10.0
             WSrBase = 0.40
             WSrGain = 0.10
             WSrCap = 0.50
@@ -45,6 +49,7 @@ type IsorTuning =
         {
             JackRescue = true
             ApplyLearned = true
+            LinX0 = 10.0
             WSrBase = 0.50
             WSrGain = 0.25
             WSrCap = 0.80
@@ -555,7 +560,7 @@ module Isor =
         let triang_dp = Math.Round(combined, 2)
 
         let learned_base_dp =
-            Ridge.lin_base_blend (triang_dp, dp_sr, dp_choke, dp_msd, sk_key)
+            Ridge.lin_base_blend (triang_dp, dp_sr, dp_choke, dp_msd, sk_key, tune.LinX0)
             |> fun base_lin -> Math.Round(top_scale_gate (base_lin, dp_sr), 2)
 
         let base_dp =

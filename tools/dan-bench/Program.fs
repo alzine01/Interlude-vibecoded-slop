@@ -27,22 +27,16 @@ open Prelude.Formats.Osu
 // Configurations under test
 // ---------------------------------------------------------------------------------------------
 
-/// Every entry differs from `current` in exactly one place, except the last which is all of them
+/// Every entry differs from `current` in exactly one place
 let private variants : (string * IsorTuning) array =
     [|
-        // ISOR blend as shipped
+        // as shipped in testing28: learned lin_base engages around dan 10, ridge correction everywhere
         "current", IsorTuning.Current
 
-        // stage 3a: the ridge model we already embed, switched back on
-        "learned", { IsorTuning.Current with ApplyLearned = true }
-
-        // the two stage 1 winners together, in case they interact
-        "learned+window",
-        { IsorTuning.Current with ApplyLearned = true; AbLow = 9.8; AbHigh = 12.8; AbK = 8.0 }
-
-        // reference point, measured in stage 1
-        "upstream-window",
-        { IsorTuning.Current with AbLow = 9.8; AbHigh = 12.8; AbK = 8.0 }
+        // the learned coefficients were fitted on 11-and-up charts; move the handover up and see
+        "learned-x10.5", { IsorTuning.Current with LinX0 = 10.5 }
+        "learned-x11", { IsorTuning.Current with LinX0 = 11.0 }
+        "learned-x11.5", { IsorTuning.Current with LinX0 = 11.5 }
     |]
 
 // ---------------------------------------------------------------------------------------------
