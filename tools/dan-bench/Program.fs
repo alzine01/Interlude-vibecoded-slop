@@ -161,11 +161,17 @@ type private Metrics =
         Exact: float
         Close: float
         Bias: float
+        /// whole-tier agreement: the dan the app would display, against the label's own tier. The
+        /// within-a-fifth rate can be won by matching a corpus's sub-tier convention while putting
+        /// every chart on a tier boundary, which is a regression in the app - `testing31` did
+        /// exactly that on the REFORM library (74.6% -> 54.9%). This is the number that governs the
+        /// display, so it is printed beside the others.
+        Tier: float
     }
 
 let private metrics (samples: Sample array) : Metrics =
     if samples.Length = 0 then
-        { N = 0; Mae = nan; Rmse = nan; Exact = nan; Close = nan; Bias = nan }
+        { N = 0; Mae = nan; Rmse = nan; Exact = nan; Close = nan; Bias = nan; Tier = nan }
     else
         let d = samples |> Array.map (fun s -> s.Got - s.Expected)
 
@@ -176,6 +182,10 @@ let private metrics (samples: Sample array) : Metrics =
             Exact = d |> Array.filter (fun x -> abs x <= 0.20) |> Array.length |> fun n -> 100.0 * float n / float samples.Length
             Close = d |> Array.filter (fun x -> abs x <= 0.50) |> Array.length |> fun n -> 100.0 * float n / float samples.Length
             Bias = Array.average d
+            Tier =
+                100.0
+                * float (samples |> Array.filter (fun s -> floor s.Got = floor s.Expected) |> Array.length)
+                / float samples.Length
         }
 
 let private line (label: string) (samples: Sample array) : string =
@@ -185,13 +195,14 @@ let private line (label: string) (samples: Sample array) : string =
         sprintf "%-34s (none)" label
     else
         sprintf
-            "%-34s n=%-5i MAE %.4f  RMSE %.4f  exact %5.1f%%  close %5.1f%%  bias %+.3f"
+            "%-34s n=%-5i MAE %.4f  RMSE %.4f  exact %5.1f%%  close %5.1f%%  tier %5.1f%%  bias %+.3f"
             label
             m.N
             m.Mae
             m.Rmse
             m.Exact
             m.Close
+            m.Tier
             m.Bias
 
 // ---------------------------------------------------------------------------------------------
