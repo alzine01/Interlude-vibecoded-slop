@@ -172,6 +172,50 @@ feature values, keyed by hash. With that file, a candidate correction can be sco
 REFORM library's own 71 labels offline, before it is released — which is the loop that `testing31`
 should have gone through.
 
+### Confirmed on the REFORM library (`testing32`, 71 charts)
+
+| | `testing30` | `testing31` | `testing32` |
+| --- | --- | --- | --- |
+| whole-tier match | 74.6 % | 54.9 % | **80.3 %** |
+| MAE vs band centre | 0.361 | 0.514 | **0.348** |
+| rms | 0.499 | 0.639 | **0.458** |
+| within 0.5 dan | 74.6 % | 54.9 % | **80.3 %** |
+| bias vs band floor | +0.438 | +0.008 | **+0.323** |
+
+By band: dan 1-10 69.0 % → 78.6 %, 11-12 62.5 % → 75.0 %, 13-15 100 % → 100 % (12/12), 16+ 77.8 % →
+66.7 % (n=9, one chart). So the centre target is the first change in this arc that improves the
+corpus and the library *at the same time*.
+
+The layer also generalises: the library was never in training, and the model's mean move there
+(−0.115 dan) is close to its corpus behaviour.
+
+### Folding the library into the training set makes it worse
+
+With `dan_calibration_features.tsv` the same features exist for the library, so the obvious next move
+is to train on both corpora. Measured, leave-one-out on the library, corpus rows plus the other 70
+library rows at weight w:
+
+| fit | library tier (LOO) | library MAE | corpus tier (grouped CV) |
+| --- | --- | --- | --- |
+| corpus only (`testing32`) | **80.3 %** | 0.348 | 76.3 % |
+| joint w=5 | 76.1 % | 0.311 | 65.0 % |
+| joint w=20 | 78.9 % | 0.311 | 64.9 % |
+| joint w=60 | 71.8 % | 0.334 | 64.9 % |
+| library-only ridge α=3 | 67.6 % | 0.433 | — |
+
+Seventy-one rows with 98 features do not teach the model anything the 1389 rows did not; they only
+pull it toward their mean. The library stays a *validation* set, which is also why its 80.3 % is a
+number worth quoting.
+
+### What is left (14 of 71 charts off-tier)
+
+Every off-tier chart is more than 0.5 dan from its centre — none is boundary noise — and they are
+concentrated: SpeedMap bias −0.47 (tier 64.7 %), Finalmaps −0.39 (66.7 %, the dan 16 jack charts),
+against JackMap 100 % and StaminaMap 86.7 %. The worst individual misses are long speed marathons
+read low (Oh Curry −1.48, Disconnected Trance −1.28, Entelechia −1.08). The corpus does not reproduce
+that bias - its own 16-17 slice sits at −0.185 in-sample - so this is the pack-opinion disagreement
+already recorded for tiers 2/4/6, not a modelling defect that another fit would remove.
+
 ### Re-fitting
 
 Any change that moves the pre-boost dan invalidates the model: re-run the bench (the dump refreshes
