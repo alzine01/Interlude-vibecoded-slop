@@ -248,3 +248,30 @@ predict ISOR's `got` reproduces them to a mean 0.095 dan (87.5 % within 0.2, 88.
 with the same 0.266 MAE overall — but it copies their quirks (tiers 1-10 at 50.5 % whole-tier), and
 fitting the labels directly is strictly more accurate than copying the engine that fitted them. Same
 98 features either way; the 380-feature port was never needed.
+
+## Combined: both references at once (`testing34`)
+
+`testing33` matched the site but put every chart ~0.3 dan above its pack centre; `testing32` did the
+opposite. The resolution is that the two numbers only conflict when a single target is used for both
+kinds of chart, so the fit now uses the reference that actually exists for each:
+
+- charts the community grades (bench corpus) -> the label, i.e. the site's number;
+- charts that only carry a pack name (REFORM library) -> pack dan + 0.303, the corpus's own mean
+  in-band position.
+
+Measured with folds grouped by chart name, library rows excluded from the fold they are scored in:
+
+| build | corpus 11-17 exact | corpus 11-17 MAE | REFORM whole-tier |
+| --- | --- | --- | --- |
+| `testing32` (band centre) | 44.4 % | 0.2743 | 80.3 % |
+| `testing33` (label) | 60.6 % | 0.2197 | 54.9 % |
+| **`testing34` (both)** | **60.0 %** | **0.2235** | **78.9 %** |
+
+So the combined fit keeps 33's agreement with the site and 32's pack-tier behaviour; what it gives up
+is reproducibility from public data alone — the shipped model now contains the 71 REFORM rows, kept in
+`tools/dan-fit/data/reform_library.csv` as 98 features plus a pack dan, with no titles or hashes. The
+library figure is an honest out-of-fold estimate: leave-one-out puts it at 74.6 %, five-fold at 78.9 %,
+against 80.3 % for a model that was fitted to nothing but band centres.
+
+The two knobs are `LIBRARY_WEIGHT = 3.0` and the 0.303 offset, both measured rather than guessed:
+weight 1 gives 70.4 %, weight 3 gives 74.6-78.9 %, and weight 60 collapses back to 71.8 %.

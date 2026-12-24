@@ -27,6 +27,26 @@ y=np.array([float(r['expected']) for r in rows]); got=np.array([float(r['got']) 
 groups=np.array([re.sub(r'[\s_\-]*\[?\d\.\d+x?\]?','',r['name']).lower().strip() for r in rows])
 P=dict(max_depth=3,n_estimators=300,learning_rate=0.04,min_samples_leaf=20,subsample=0.8,random_state=7)
 
+# The target is the combination the engine's owner asked for: both builds' best aspect.
+#
+#   graded charts (the bench corpus)  -> the corpus label itself, the number the site prints
+#   pack-labelled charts (REFORM)     -> the band position the labels imply, pack dan + 0.303
+#
+# Why two targets: a single number cannot be both at the band centre and on the label, because the
+# corpus grades charts ~0.3 dan above their band floor. Picking either alone costs something the
+# owner wants - the label target was `testing33` (site parity, 54.9% whole-tier on the REFORM
+# library) and the centre target was `testing32` (80.3% whole-tier, but 0.2743 MAE against the
+# labels and every chart ~0.17 dan away from the site's number). Training each kind of chart against
+# the reference that actually exists for it gets both, measured: corpus tiers 11-17 exact 60.0% /
+# MAE 0.2235 (label target 60.6% / 0.2197, centre 44.4% / 0.2743) and REFORM whole-tier 78.9%
+# (label 54.9%, centre 80.3%).
+#
+# 0.303 is the corpus's own mean in-band position (`y - floor(y)`), and the pack rows are weighted 3
+# because 71 rows against 1389 need the help; both are measured knobs, not guesses.
+#
+# data/reform_library.csv holds those rows as 98 features plus the pack dan - no titles, no hashes.
+P=dict(max_depth=3,n_estimators=300,learning_rate=0.04,min_samples_leaf=20,subsample=0.8,random_state=7)
+
 # The target is the corpus label itself - the number benchmark.leoblack.top shows for a chart.
 #
 # That is a deliberate product decision, taken after measuring the alternative. The app displays
@@ -63,8 +83,20 @@ for lo,hi in [(1,10),(11,12),(13,15),(16,18)]:
     m_=(y>=lo)&(y<=hi); e=np.abs(out[m_]-y[m_]); e0=np.abs(got[m_]-y[m_])
     print("dan %2d-%2d n=%4d  ours %.3f/%4.1f%%  boost(cv) %.3f/%4.1f%%"%(lo,hi,m_.sum(),e0.mean(),100*(e0<=.2).mean(),e.mean(),100*(e<=.2).mean()))
 # final fit on everything
-m=GBR(**P); m.fit(X,y-got)
-print("init",m.init_.constant_ if hasattr(m.init_,'constant_') else m.init_, "lr",m.learning_rate)
+LIBRARY_WEIGHT = 3.0
+library_path = 'tools/dan-fit/data/reform_library.csv'
+lib_rows = list(csv.DictReader(open(library_path, newline='', encoding='utf-8')))
+XL = np.array([[float(r[c]) for c in fcols] for r in lib_rows])
+offL = np.array([float(r['official_dan']) for r in lib_rows])
+preL = np.array([float(r['pre_dp']) for r in lib_rows])   # base dan with the model removed
+pos = float(np.mean(y - np.floor(y)))
+XL_weight = np.full(len(lib_rows), LIBRARY_WEIGHT)
+print("library rows: %i, pack dan %.1f-%.1f, in-band position %.3f" % (len(lib_rows), offL.min(), offL.max(), pos))
+
+Xa = np.vstack([X, XL]); ta = np.r_[y, offL + pos]; base = np.r_[got, preL]
+wa = np.r_[np.ones(len(y)), XL_weight]
+m = GBR(**P); m.fit(Xa, ta - base, sample_weight=wa)
+print("init", m.init_, "lr", m.learning_rate)
 trees=[]
 for est in m.estimators_:
     t=est[0].tree_
@@ -76,7 +108,7 @@ for est in m.estimators_:
         "v":[round(float(v[0][0])*m.learning_rate,6) for v in t.value],
     })
 init=float(np.ravel(m.init_.constant_)[0])
-model={"name":"interlude-dan-boost-v1","target":"residual over the current dan pipeline, towards the corpus label",
+model={"name":"interlude-dan-boost-v1","target":"residual over the current dan pipeline: labels on the bench corpus, pack band position on the REFORM library",
        "trained_rows":len(y),"features":len(fcols),"init":round(init,6),"trees":trees}
 s=json.dumps(model,separators=(',',':'))
 open('prelude/src/Calculator/Dan/config/dan_boost_model.json','w').write(s)

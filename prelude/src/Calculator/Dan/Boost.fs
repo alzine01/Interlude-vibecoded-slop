@@ -11,17 +11,17 @@ open System.Text.Json
 /// feature vector the engine computes at run time, and predicts that residual with 300 depth-3
 /// trees, so the whole feature engineering stays in one place and the model stays inspectable.
 ///
-/// The target is the corpus label - the number benchmark.leoblack.top prints for a chart. Grouped
-/// cross-validation (folds never split a chart from its rate variants) gives tiers 11-17 MAE 0.2197
-/// and 60.6% within 0.2 dan, against ISOR's own 0.2221 / 56.9% on the same charts, and 0.4447 /
-/// 27.0% at tiers 1-10 against their 0.5315 / 24.3%. The file is `config/dan_boost_model.json`,
-/// 88 KB, no runtime dependencies.
+/// The target is two-sided on purpose, because one number cannot be both at the band centre and on
+/// the graded label: charts the community grades (the bench corpus) are fitted to the label - the
+/// number benchmark.leoblack.top prints - while charts that only carry a pack name are fitted to the
+/// band position those labels imply (pack dan + 0.303). Measured with folds grouped by chart:
+/// tiers 11-17 exact 60.0% / MAE 0.2235, and 78.9% whole-tier on the REFORM library. Either target
+/// alone loses one of those: label-only is 60.6% / 0.2197 but 54.9% whole-tier, centre-only is 80.3%
+/// whole-tier but 44.4% exact and every chart ~0.17 dan off the site's number.
 ///
-/// A band-centre target (floor(label) + 0.5) does better on whole-tier agreement - 76.3% against
-/// 68.8% here, and 80.3% against 54.9% on a REFORM pack library - because it puts dp in the middle
-/// of the band instead of where the corpus grades charts inside it. That variant was shipped as
-/// `testing32` and reverted on request: the owner of the engine wants the number to match the site.
-/// `docs/developers/dan-isor-model-port.md` carries both tables.
+/// File: `config/dan_boost_model.json`, 100 KB, 300 depth-3 trees, no runtime dependencies. The fit
+/// is reproducible from public data plus `tools/dan-fit/data/reform_library.csv` (98 features and a
+/// pack dan per row, no titles or hashes).
 module Boost =
 
     type private Tree =
