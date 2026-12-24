@@ -221,3 +221,30 @@ already recorded for tiers 2/4/6, not a modelling defect that another fit would 
 Any change that moves the pre-boost dan invalidates the model: re-run the bench (the dump refreshes
 itself), then `python3 tools/dan-fit/fit.py`, then check the `no-boost` and `current` rows of that
 same run. `tools/dan-fit/README.md` carries the recipe.
+
+## Decision: the number matches the site (`testing33`)
+
+Asked for directly after `testing32`: *"when I open a chart, the number matches what the site
+shows"*. Three builds were measured before touching the default, all on the same charts.
+
+| build | corpus tiers 11-17: MAE / within 0.2 | corpus tiers 1-10 | REFORM library whole-tier |
+| --- | --- | --- | --- |
+| ISOR itself | 0.2221 / 56.9 % | 0.5315 / 24.3 % | — |
+| **label target (ships)** | **0.2197 / 60.6 %** | **0.4447 / 27.0 %** | 54.9 % |
+| band-centre target (`testing32`) | 0.2743 / 44.4 % | 0.5252 / 16.2 % | **80.3 %** |
+| distilled to ISOR's output | 0.2310 / 54.1 % | 0.4940 / 27.0 % | 50.7 % |
+
+Corpus numbers are grouped cross-validation; the library is a true holdout in every row.
+
+The label target is the best of the four on the site's own metric — better than ISOR on both bands —
+and it is what ships. The cost is exact and stated in advance: a calibration library whose labels are
+*pack floors* drops from 80.3 % to 54.9 % whole-tier, because the corpus grades charts ~0.2 dan above
+their floor while the packs name the floor. That is a convention the owner chose knowingly; the bench
+now prints whole-tier agreement on every row so the trade stays visible, and `tools/dan-fit/fit.py`
+documents the one-line revert.
+
+Distillation was the fourth option and is worth recording as a negative: training our layer to
+predict ISOR's `got` reproduces them to a mean 0.095 dan (87.5 % within 0.2, 88.9 % identical tier)
+with the same 0.266 MAE overall — but it copies their quirks (tiers 1-10 at 50.5 % whole-tier), and
+fitting the labels directly is strictly more accurate than copying the engine that fitted them. Same
+98 features either way; the 380-feature port was never needed.

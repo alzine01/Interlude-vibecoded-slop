@@ -27,6 +27,22 @@ y=np.array([float(r['expected']) for r in rows]); got=np.array([float(r['got']) 
 groups=np.array([re.sub(r'[\s_\-]*\[?\d\.\d+x?\]?','',r['name']).lower().strip() for r in rows])
 P=dict(max_depth=3,n_estimators=300,learning_rate=0.04,min_samples_leaf=20,subsample=0.8,random_state=7)
 
+# The target is the corpus label itself - the number benchmark.leoblack.top shows for a chart.
+#
+# That is a deliberate product decision, taken after measuring the alternative. The app displays
+# floor(dp) and the REFORM packs are named by that floor, so a target of floor(label)+0.5 maximises
+# whole-tier agreement (76.3% vs 68.8% at tiers 11-17 on this corpus, and 80.3% vs 54.9% on the
+# REFORM library). But the corpus labels sit inside their bands rather than at the centre, so that
+# placement leaves every chart ~0.3 dan above the number the site prints for it, and the owner of
+# this engine asked for "the number matches what the site shows" instead.
+#
+# Fitting the label directly means: tiers 11-17 MAE 0.2197 / within 0.2 dan 60.6% (ISOR's own row on
+# the same charts is 0.2221 / 56.9%), tiers 1-10 0.4447 / 27.0% (ISOR 0.5315 / 24.3%). The cost is
+# pack-tier agreement on a calibration library whose labels are pack floors: 74.6% -> 54.9%. Both
+# numbers are recorded in docs/developers/dan-isor-model-port.md; reverting is one line here plus a
+# bench run, and the bench prints whole-tier agreement on every row so the trade stays visible.
+P=dict(max_depth=3,n_estimators=300,learning_rate=0.04,min_samples_leaf=20,subsample=0.8,random_state=7)
+
 # The target is the *centre* of the label's band, not the label.
 #
 # The app displays floor(dp), so the value that decides whether a chart shows the right dan is how
@@ -47,8 +63,7 @@ for lo,hi in [(1,10),(11,12),(13,15),(16,18)]:
     m_=(y>=lo)&(y<=hi); e=np.abs(out[m_]-y[m_]); e0=np.abs(got[m_]-y[m_])
     print("dan %2d-%2d n=%4d  ours %.3f/%4.1f%%  boost(cv) %.3f/%4.1f%%"%(lo,hi,m_.sum(),e0.mean(),100*(e0<=.2).mean(),e.mean(),100*(e<=.2).mean()))
 # final fit on everything
-target=np.floor(y)+0.5
-m=GBR(**P); m.fit(X,target-got)
+m=GBR(**P); m.fit(X,y-got)
 print("init",m.init_.constant_ if hasattr(m.init_,'constant_') else m.init_, "lr",m.learning_rate)
 trees=[]
 for est in m.estimators_:
@@ -61,7 +76,7 @@ for est in m.estimators_:
         "v":[round(float(v[0][0])*m.learning_rate,6) for v in t.value],
     })
 init=float(np.ravel(m.init_.constant_)[0])
-model={"name":"interlude-dan-boost-v1","target":"residual over the current dan pipeline, towards the centre of the label's band",
+model={"name":"interlude-dan-boost-v1","target":"residual over the current dan pipeline, towards the corpus label",
        "trained_rows":len(y),"features":len(fcols),"init":round(init,6),"trees":trees}
 s=json.dumps(model,separators=(',',':'))
 open('prelude/src/Calculator/Dan/config/dan_boost_model.json','w').write(s)

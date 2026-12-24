@@ -18,22 +18,23 @@ python3 tools/dan-fit/fit.py
 
 ## Cross-validated result (GroupKFold by chart name, 5 folds)
 
-Bench corpus, 1389 labelled charts. The target is the *centre* of each label's band
-(`floor(label) + 0.5`), because the app displays `floor(dp)`: sitting at the centre is what keeps a
-chart in its tier, and fitting the raw label instead lands dp on the band boundary (that mistake cost
-20 points of whole-tier agreement on the REFORM library in `testing31`).
+Bench corpus, 1389 labelled charts. The target is the corpus label - the number the benchmark site
+prints - because that is what the engine's owner asked for. `ours` is the pipeline with the layer off.
 
-`ours` is the shipped pipeline with the layer off.
-
-| band | n | tier match ours → boost | MAE vs centre ours → boost |
+| band | n | within 0.2 ours → boost | MAE ours → boost |
 |---|---|---|---|
-| dan 13-15 | 946 | 71.2 % → **77.3 %** | 0.378 → **0.338** |
-| tiers 11-17 | 1181 | 69.2 % → **76.3 %** | 0.399 → **0.358** |
-| all | 1389 | 67.0 % → **73.7 %** | 0.431 → **0.390** |
+| dan 13-15 | 946 | 21.1 % → **64.9 %** | 0.421 → **0.184** |
+| tiers 11-17 | 1181 | 20.7 % → **60.6 %** | 0.436 → **0.220** |
+| dan 1-10 | 154 | 16.9 % → **24.7 %** | 0.689 → **0.592** |
 
-Mean correction −0.14 dan. The bench row labelled `current` is *in-sample* (the shipped model is
-fitted on all 1389 rows) and therefore optimistic; `no-boost` is the honest pre-layer row. The table
-above is the estimate to quote.
+ISOR's own row on the same charts is 0.2221 / 56.9 % at 11-17, so matching the site's numbers does
+not require their extractor. The bench row `current` is in-sample and optimistic; `no-boost` is the
+honest pre-layer row.
+
+The trade, measured: a band-centre target (`floor(label)+0.5`) scores 76.3 % whole-tier at 11-17 and
+80.3 % on a REFORM pack library against 54.9 % for this target, at the cost of sitting ~0.3 dan above
+the site's number. Pack libraries name the band floor; the corpus grades inside the band. The comment
+block in `fit.py` has the revert.
 
 ## Re-fitting
 
