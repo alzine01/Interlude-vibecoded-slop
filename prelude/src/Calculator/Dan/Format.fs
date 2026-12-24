@@ -4,14 +4,16 @@ open System
 
 module Format =
 
+    /// Three points only - low, mid, high. The display never distinguishes further than that: a chart
+    /// reads `delta-`, `delta` or `delta+`, never `delta--`.
     let private sublevel_suffix (sublevel: DanSublevel) : string =
         match sublevel with
-        | DanSublevel.Low -> "--"
+        | DanSublevel.Low
         | DanSublevel.MidLow -> "-"
         | DanSublevel.Mid -> ""
-        | DanSublevel.MidHigh -> "+"
-        | DanSublevel.High -> "++"
-        | DanSublevel.Beyond -> "++"
+        | DanSublevel.MidHigh
+        | DanSublevel.High
+        | DanSublevel.Beyond -> "+"
 
     let private tier_body (tier: DanTier) : string =
         match tier with
@@ -22,10 +24,16 @@ module Format =
             let i = max 0 (min (DanOrder.SEVENK_SHORT.Length - 1) idx)
             DanOrder.SEVENK_SHORT.[i]
 
+    /// The tier on its own. Used where the points must not appear - the osu! download browser.
+    let format_tier (result: DanResult) : string = tier_body result.Tier
+
+    /// The points on their own, drawn under the tier.
+    let format_points (result: DanResult) : string = sublevel_suffix result.Sublevel
+
     let format (result: DanResult) : string =
         match result.Tier, result.Sublevel with
-        | DanTier.SevenK _, DanSublevel.Beyond -> "★++"
-        | _ -> tier_body result.Tier + sublevel_suffix result.Sublevel
+        | DanTier.SevenK _, DanSublevel.Beyond -> "★+"
+        | _ -> format_tier result + format_points result
 
     let format_debug (d: DanDebug) : string =
         let msd =
@@ -63,10 +71,9 @@ module Format =
     let sublevel_from_frac (frac: float) : DanSublevel =
         let f = System.Math.Round(frac, 2)
 
-        if f <= 0.20 then DanSublevel.Low
-        elif f <= 0.40 then DanSublevel.MidLow
-        elif f <= 0.60 then DanSublevel.Mid
-        elif f <= 0.80 then DanSublevel.MidHigh
+        // three buckets, a third of the band each: low, mid, high
+        if f < 0.34 then DanSublevel.Low
+        elif f < 0.67 then DanSublevel.Mid
         else DanSublevel.High
 
     let sublevel_from_dp (dp: float) : DanSublevel =

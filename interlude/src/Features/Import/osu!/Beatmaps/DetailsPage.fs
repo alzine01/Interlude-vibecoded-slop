@@ -79,7 +79,8 @@ module private Preview =
 
                             match Prelude.Calculator.Dan.DanCalc.analyze(1.0f<rate>, notes, bpm, od) with
                             | Some result ->
-                                Some(Prelude.Calculator.Dan.Format.format result, result.Accent)
+                                // the download browser shows the tier without the points
+                                Some(Prelude.Calculator.Dan.Format.format_tier result, result.Accent)
                             | None -> None
                         with err ->
                             Logging.Debug "Could not estimate the dan of %i: %O" beatmap_id err
