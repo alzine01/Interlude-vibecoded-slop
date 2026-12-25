@@ -26,7 +26,6 @@ type GameplayInfo() =
     let mutable mod_string = "--"
     let mutable mod_status = ModStatus.Ranked
     let mutable dan_label = "--"
-    let mutable dan_points = ""
     let mutable msd_label = "MSD --"
     let mutable msd_value: float32 option = None
     let mutable dan_debug = ""
@@ -37,7 +36,6 @@ type GameplayInfo() =
     let refresh_dan (info: LoadedChartInfo) =
         dan_debug_on <- options.DanCalcDebug.Value
         dan_label <- "--"
-        dan_points <- ""
         dan_debug <- ""
         dan_accent <- Color.White
         msd_label <- "MSD --"
@@ -95,8 +93,7 @@ type GameplayInfo() =
 
                         match result with
                         | Some dan ->
-                            dan_label <- Format.format_tier dan
-                            dan_points <- Format.format_points dan
+                            dan_label <- Format.format dan
                             dan_accent <- dan.Accent
 
                             match show_debug, dan.Debug with
@@ -108,7 +105,6 @@ type GameplayInfo() =
                             | false, _ -> dan_debug <- ""
                         | None ->
                             dan_label <- "--"
-                            dan_points <- ""
                             dan_accent <- Color.White
                             dan_debug <- if show_debug then "domain reject / no result" else ""
                 )
@@ -218,21 +214,11 @@ type GameplayInfo() =
                 Alignment.LEFT
             )
 
-            // the tier, with its points on their own line underneath
-            let dan_bounds = icon_infos.ShrinkL(col_w).SliceL(col_w)
-
+            // the points sit beside the tier, not under it
             Text.fill_b(
                 Style.font,
                 dan_label,
-                dan_bounds.SliceT(46.0f),
-                (dan_accent, Colors.shadow_2),
-                Alignment.CENTER
-            )
-
-            Text.fill_b(
-                Style.font,
-                dan_points,
-                dan_bounds.SliceB(24.0f),
+                icon_infos.ShrinkL(col_w).SliceL(col_w),
                 (dan_accent, Colors.shadow_2),
                 Alignment.CENTER
             )

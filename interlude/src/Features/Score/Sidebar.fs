@@ -28,7 +28,6 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
     let show_dan = options.DanCalcEnabled.Value
 
     let mutable dan_label = "--"
-    let mutable dan_points = ""
     let mutable msd_label = "MSD --"
     let mutable ssr_label = "SSR --"
 
@@ -153,12 +152,10 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                     if generation = dan_generation then
                         match result with
                         | Some dan ->
-                            dan_label <- Format.format_tier dan
-                            dan_points <- Format.format_points dan
+                            dan_label <- Format.format dan
                             dan_accent <- dan.Accent
                         | None ->
                             dan_label <- "--"
-                            dan_points <- ""
                             dan_accent <- Color.White
                 )
             }
@@ -198,11 +195,7 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                 Text(fun () -> dan_label)
                     .Color(fun () -> (dan_accent, Colors.shadow_2))
                     .Align(Alignment.CENTER)
-                    .Position(metrics.SlicePercentL(0.2f, 0.4f).SliceT(44.0f)),
-                Text(fun () -> dan_points)
-                    .Color(fun () -> (dan_accent, Colors.shadow_2))
-                    .Align(Alignment.CENTER)
-                    .Position(metrics.SlicePercentL(0.2f, 0.4f).SliceB(24.0f)),
+                    .Position(metrics.SlicePercentL(0.2f, 0.4f)),
                 Text(fun () -> sprintf "%ix" score_info.Scoring.BestCombo)
                     .Align(Alignment.CENTER)
                     .Position(metrics.SlicePercentL(0.2f, 0.6f))

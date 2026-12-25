@@ -24,16 +24,10 @@ module Format =
             let i = max 0 (min (DanOrder.SEVENK_SHORT.Length - 1) idx)
             DanOrder.SEVENK_SHORT.[i]
 
-    /// The tier on its own. Used where the points must not appear - the osu! download browser.
-    let format_tier (result: DanResult) : string = tier_body result.Tier
-
-    /// The points on their own, drawn under the tier.
-    let format_points (result: DanResult) : string = sublevel_suffix result.Sublevel
-
     let format (result: DanResult) : string =
         match result.Tier, result.Sublevel with
         | DanTier.SevenK _, DanSublevel.Beyond -> "★+"
-        | _ -> format_tier result + format_points result
+        | _ -> tier_body result.Tier + sublevel_suffix result.Sublevel
 
     let format_debug (d: DanDebug) : string =
         let msd =
