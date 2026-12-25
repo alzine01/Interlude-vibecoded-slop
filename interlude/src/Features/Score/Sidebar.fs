@@ -195,14 +195,15 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                     .Color(fun () -> (Colors.white, msd_accent ssr_value))
                     .Align(Alignment.CENTER)
                     .Position(metrics.SlicePercentR(0.25f).SliceB(40.0f)),
+                // the dan column keeps clear of the combo, which is centred further right
                 Text(fun () -> dan_label)
                     .Color(fun () -> (dan_accent, Colors.shadow_2))
                     .Align(Alignment.CENTER)
-                    .Position(metrics.SlicePercentL(0.2f, 0.4f).SliceT(44.0f)),
+                    .Position(metrics.SlicePercentL(0.16f, 0.34f).SliceT(44.0f)),
                 Text(fun () -> dan_value)
                     .Color(fun () -> (dan_accent, Colors.shadow_2))
                     .Align(Alignment.CENTER)
-                    .Position(metrics.SlicePercentL(0.2f, 0.4f).SliceB(26.0f)),
+                    .Position(metrics.SlicePercentL(0.16f, 0.34f).SliceB(26.0f)),
                 Text(fun () -> sprintf "%ix" score_info.Scoring.BestCombo)
                     .Align(Alignment.CENTER)
                     .Position(metrics.SlicePercentL(0.2f, 0.6f))
