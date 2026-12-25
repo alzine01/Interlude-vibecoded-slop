@@ -39,6 +39,13 @@ module SkillChartProfiles =
 
         if cleaned = "" then "Profile" else cleaned
 
+    /// A timestamp is a 1.7e9 integer, which float maths can't hold exactly - read it whole so a
+    /// profile's scores can be matched against the ones in the database later
+    let private whole (text: string) : int64 =
+        match Int64.TryParse text with
+        | true, value -> value
+        | _ -> 0L
+
     let private number (text: string) : float32 =
         match Single.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture) with
         | true, value -> value
@@ -76,7 +83,7 @@ module SkillChartProfiles =
                                 if parts.Length = 12 then
                                     let score: PlayerRating.ScoreRating =
                                         { ChartId = ""
-                                          Timestamp = int64 (number parts.[0])
+                                          Timestamp = whole parts.[0]
                                           Title = parts.[1]
                                           DifficultyName = parts.[2]
                                           Rate = number parts.[3]
@@ -219,6 +226,33 @@ module SkillChartView =
                 selected.Value <- profile.Name
             | None -> ()
         | None -> ()
+
+    let merged_count () : int = PlayerRating.Inherited.count ()
+
+    let merged_sources () : string array = PlayerRating.Inherited.source_names ()
+
+    /// Folds the selected profile's scores into the live ratings, then switches to Live - so the
+    /// progress you brought over keeps building instead of sitting frozen in a snapshot
+    let merge_current () : unit =
+        if not (is_live ()) then
+            match profiles |> Array.tryFind (fun profile -> profile.Name = selected.Value) with
+            | Some profile ->
+                let scores =
+                    profile.State.TopScores
+                    |> Array.collect id
+                    |> Array.distinctBy (fun score -> score.Timestamp, score.Title, score.DifficultyName)
+                    // a score with no SSRs at all would only inflate the score count
+                    |> Array.filter (fun score -> Array.exists (fun value -> value > 0.0f) score.Values)
+
+                PlayerRating.Inherited.add profile.Name scores |> ignore
+                selected.Value <- LIVE
+                PlayerRating.refresh ()
+            | None -> ()
+
+    /// Takes merged progress back out, leaving only your own plays
+    let clear_merged () : unit =
+        PlayerRating.Inherited.clear ()
+        PlayerRating.refresh ()
 
     let delete_current () : unit =
         if not (is_live ()) then

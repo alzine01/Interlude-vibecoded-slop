@@ -64,6 +64,150 @@ module PlayerRating =
 
     let empty_tops () : ScoreRating array array = Array.init 8 (fun _ -> [||])
 
+    /// Progress carried over from a saved skill chart profile. Those scores were played somewhere
+    /// else, so there is no replay here to re-rate - their SSRs are kept exactly as the profile
+    /// recorded them and folded into the live ratings. That way switching to Live after merging
+    /// keeps the old progress and new plays add to it instead of starting over.
+    module Inherited =
+
+        let FOLDER = Path.Combine(get_game_folder "Data", "SkillChart")
+        let private PATH = Path.Combine(FOLDER, "inherited.txt")
+        let private HEADER = "interlude-inherited 1"
+        let private guard = obj ()
+
+        let mutable private entries: ScoreRating array = [||]
+        let mutable private sources: string array = [||]
+        let mutable private loaded = false
+
+        let private number (text: string) : float32 =
+            match Single.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture) with
+            | true, value -> value
+            | _ -> 0.0f
+
+        /// A merged score has no chart id here, so its identity is its name, rate and timestamp
+        /// Timestamps go through float maths elsewhere, which can't hold a 1.7e9 integer exactly -
+        /// they're read as whole numbers here so a merged score still matches the real one it came from
+        let private whole (text: string) : int64 =
+            match Int64.TryParse text with
+            | true, value -> value
+            | _ -> 0L
+
+        let private identity (title: string) (difficulty_name: string) (rate: float32) (timestamp: int64) : string =
+            sprintf "%s|%s|%s|%i" title difficulty_name (rate.ToString(CultureInfo.InvariantCulture)) timestamp
+
+        let private key (score: ScoreRating) : string =
+            identity score.Title score.DifficultyName score.Rate score.Timestamp
+
+        let private load () : unit =
+            if not loaded then
+                loaded <- true
+
+                try
+                    if File.Exists PATH then
+                        let lines = File.ReadAllLines PATH
+
+                        if lines.Length > 0 && lines.[0] = HEADER then
+                            let scores = ResizeArray<ScoreRating>()
+                            let from = ResizeArray<string>()
+
+                            for line in lines |> Array.skip 1 do
+                                if line.StartsWith "from=" then from.Add(line.Substring 5)
+                                elif line.StartsWith "score=" then
+                                    let parts = line.Substring 6 |> fun text -> text.Split('\t')
+
+                                    if parts.Length = 5 then
+                                        let values = parts.[4].Split(',') |> Array.map number
+
+                                        if values.Length = 8 then
+                                            scores.Add
+                                                { ChartId = "inherited:" + identity parts.[1] parts.[2] (number parts.[3]) (whole parts.[0])
+                                                  Timestamp = whole parts.[0]
+                                                  Title = parts.[1]
+                                                  DifficultyName = parts.[2]
+                                                  Rate = number parts.[3]
+                                                  Values = values }
+
+                            entries <- scores.ToArray() |> Array.distinctBy key
+                            sources <- from.ToArray()
+
+                            Logging.Debug "Loaded %i merged score ratings" entries.Length
+                with err ->
+                    Logging.Debug "Couldn't read merged skill chart scores: %O" err
+
+        let private save () : unit =
+            try
+                Directory.CreateDirectory FOLDER |> ignore
+                let clean (text: string) = text.Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ')
+
+                let lines =
+                    seq {
+                        yield HEADER
+
+                        for source in sources do
+                            yield "from=" + clean source
+
+                        for score in entries do
+                            yield
+                                sprintf
+                                    "score=%i\t%s\t%s\t%s\t%s"
+                                    score.Timestamp
+                                    (clean score.Title)
+                                    (clean score.DifficultyName)
+                                    (score.Rate.ToString(CultureInfo.InvariantCulture))
+                                    (score.Values
+                                     |> Array.map (fun value -> value.ToString(CultureInfo.InvariantCulture))
+                                     |> String.concat ",")
+                    }
+
+                File.WriteAllLines(PATH, lines)
+            with err ->
+                Logging.Error "Couldn't save merged skill chart scores: %O" err
+
+        /// Every merged score, ready to be added to the live ratings
+        let all () : ScoreRating array =
+            lock guard (fun () ->
+                load ()
+                entries)
+
+        /// The profiles that were merged in, for showing where the extra progress came from
+        let source_names () : string array =
+            lock guard (fun () ->
+                load ()
+                sources)
+
+        let count () : int = (all ()).Length
+
+        /// Folds a profile's scores into the live ratings, skipping any that are already merged in.
+        /// Returns how many were added.
+        let add (source: string) (scores: ScoreRating seq) : int =
+            lock guard (fun () ->
+                load ()
+
+                let known = HashSet<string>(entries |> Array.map key)
+
+                let fresh =
+                    scores
+                    |> Seq.filter (fun score -> known.Add(key score))
+                    |> Seq.toArray
+
+                if fresh.Length > 0 then
+                    entries <- Array.append entries fresh
+
+                    if not (Array.contains source sources) then
+                        sources <- Array.append sources [| source |]
+
+                    save ()
+
+                fresh.Length)
+
+        /// Forgets every merged score - the live ratings go back to being only your own plays
+        let clear () : unit =
+            lock guard (fun () ->
+                load ()
+                entries <- [||]
+                sources <- [||]
+                save ())
+
     /// The complementary error function, by the Chebyshev expansion MinaCalc's maths ends up needing.
     /// .NET's `Math` has no `Erfc`, and this agrees with the real one to within 2e-14.
     let private erfc (x: float) : float =
@@ -312,6 +456,8 @@ module PlayerRating =
             let total = charts_to_rate |> Array.sumBy (fun (_, timestamps, _) -> timestamps.Length)
             let tally = Tally()
             let progress = ref 0
+            // so a merged score that is also one of your own plays isn't counted twice
+            let real_keys = HashSet<string>()
 
             for chart_id, timestamps, (title, difficulty_name) in charts_to_rate do
                 let save_data = Content.UserData.GetChartData chart_id
@@ -333,6 +479,7 @@ module PlayerRating =
                     chart.Value
 
                 let record (values: float32 array) (rate: Rate) (timestamp: int64) : unit =
+                    real_keys.Add(Inherited.identity title difficulty_name (rate / 1.0f<rate>) timestamp) |> ignore
                     tally.Add(chart_id, timestamp, Some(title, difficulty_name), rate / 1.0f<rate>, values)
 
                 let rate_score (score: Prelude.Data.UserDatabase.Score) : unit =
@@ -382,6 +529,11 @@ module PlayerRating =
                     if progress.Value % 4 = 0 || progress.Value = total then
                         publish tally progress.Value total false
 
+            // progress merged in from a saved profile counts towards the live ratings too
+            for score in Inherited.all () do
+                if not (real_keys.Contains(Inherited.identity score.Title score.DifficultyName score.Rate score.Timestamp)) then
+                    tally.Add score
+
             publish tally progress.Value total true
             save_cache ()
             running <- false
@@ -399,6 +551,20 @@ module PlayerRating =
             thread.IsBackground <- true
             thread.Name <- "Interlude player ratings"
             thread.Start()
+
+    /// Ratings again after something changed underneath them - waits for a run that is already going,
+    /// so a merge made mid-run isn't lost. The old numbers stay on screen until the new ones arrive.
+    let refresh () : unit =
+        let thread =
+            Thread(fun () ->
+                while running do
+                    Thread.Sleep 100
+
+                recalculate ())
+
+        thread.IsBackground <- true
+        thread.Name <- "Interlude player ratings refresh"
+        thread.Start()
 
     /// Forgets the current ratings, so the next `recalculate` does the work again
     let invalidate () : unit = lock state_lock (fun () -> state <- None)

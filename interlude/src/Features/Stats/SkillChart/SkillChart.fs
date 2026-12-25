@@ -173,18 +173,31 @@ type private SkillChartProfilePanel() =
             else
                 %"stats.skillchart.profiles.saved_hint"
 
+        // what has been merged in, or where the profiles live when nothing has
+        let footer =
+            let merged = SkillChartView.merged_count ()
+
+            if merged > 0 then
+                sprintf
+                    "%s: %i (%s)"
+                    (%"stats.skillchart.profiles.merged")
+                    merged
+                    (String.Join(", ", SkillChartView.merged_sources ()))
+            else
+                sprintf "%s (%i)" (%"stats.skillchart.profiles.folder") (SkillChartView.list ()).Length
+
         Text.fill_b(
             Style.font,
             hint,
-            Rect.FromSize(left, bounds.Top + 128.0f, width, 24.0f),
+            Rect.FromSize(left, bounds.Top + 118.0f, width, 22.0f),
             Colors.text_greyout,
             Alignment.LEFT
         )
 
         Text.fill_b(
             Style.font,
-            sprintf "%s (%i)" (%"stats.skillchart.profiles.folder") (SkillChartView.list ()).Length,
-            Rect.FromSize(left, bounds.Top + 154.0f, width, 24.0f),
+            footer,
+            Rect.FromSize(left, bounds.Top + 142.0f, width, 22.0f),
             Colors.text_greyout,
             Alignment.LEFT
         )
@@ -198,8 +211,19 @@ type private SkillChartProfilePanel() =
         let delete_button = CardButton(%"stats.skillchart.profiles.delete", SkillChartView.delete_current)
         delete_button.Disabled <- (fun () -> SkillChartView.is_live())
 
+        // a saved profile is a snapshot, so this is how its progress gets carried into Live
+        let merge_button = CardButton(%"stats.skillchart.profiles.merge", SkillChartView.merge_current)
+        merge_button.Disabled <- (fun () -> SkillChartView.is_live())
+
+        let clear_button = CardButton(%"stats.skillchart.profiles.clear_merged", SkillChartView.clear_merged)
+        clear_button.Disabled <- (fun () -> SkillChartView.merged_count() = 0)
+
         this.Add(
             selector_host.Position(Position.ShrinkT(62.0f).SliceT(50.0f).ShrinkX(20.0f)),
+
+            merge_button.Position(Position.SliceB(82.0f).ShrinkX(20.0f).SlicePercentL(0.48f)),
+
+            clear_button.Position(Position.SliceB(82.0f).ShrinkX(20.0f).ShrinkPercentL(0.52f)),
 
             CardButton(%"stats.skillchart.profiles.save", new_profile)
                 .Position(Position.SliceB(46.0f).ShrinkX(20.0f).SlicePercentL(0.48f)),
