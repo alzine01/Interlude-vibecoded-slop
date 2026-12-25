@@ -221,14 +221,15 @@ type private SkillChartProfilePanel() =
         this.Add(
             selector_host.Position(Position.ShrinkT(62.0f).SliceT(50.0f).ShrinkX(20.0f)),
 
-            merge_button.Position(Position.SliceB(82.0f).ShrinkX(20.0f).SlicePercentL(0.48f)),
+            // each row is its own band, or the two would draw on top of each other
+            merge_button.Position(Position.SliceB(84.0f).SliceT(36.0f).ShrinkX(20.0f).SlicePercentL(0.48f)),
 
-            clear_button.Position(Position.SliceB(82.0f).ShrinkX(20.0f).ShrinkPercentL(0.52f)),
+            clear_button.Position(Position.SliceB(84.0f).SliceT(36.0f).ShrinkX(20.0f).ShrinkPercentL(0.52f)),
 
             CardButton(%"stats.skillchart.profiles.save", new_profile)
-                .Position(Position.SliceB(46.0f).ShrinkX(20.0f).SlicePercentL(0.48f)),
+                .Position(Position.SliceB(44.0f).SliceT(36.0f).ShrinkX(20.0f).SlicePercentL(0.48f)),
 
-            delete_button.Position(Position.SliceB(46.0f).ShrinkX(20.0f).ShrinkPercentL(0.52f))
+            delete_button.Position(Position.SliceB(44.0f).SliceT(36.0f).ShrinkX(20.0f).ShrinkPercentL(0.52f))
         )
 
         base.Init(parent)
