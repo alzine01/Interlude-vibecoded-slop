@@ -406,9 +406,27 @@ type private SkillChartTopScores() =
                              entry.Title
                          else
                              sprintf "%s [%s]" entry.Title entry.DifficultyName),
-                        Rect.FromSize(left + 45.0f, row_y, width - 250.0f, ROW_HEIGHT),
+                        Rect.FromSize(left + 45.0f, row_y, max 80.0f (width - 445.0f), ROW_HEIGHT),
                         Colors.text_subheading,
                         Alignment.LEFT
+                    )
+
+                    // the skillset this score is strongest in - what it mostly contributes to
+                    let strongest =
+                        let mutable best = 1
+
+                        for skillset in 2 .. PlayerRating.SKILLSETS.Length do
+                            if entry.Values.[skillset] > entry.Values.[best] then
+                                best <- skillset
+
+                        best
+
+                    Text.fill_b(
+                        Style.font,
+                        sprintf "%s %.2f" PlayerRating.SKILLSETS.[strongest - 1] entry.Values.[strongest],
+                        Rect.FromSize(left + width - 390.0f, row_y, 170.0f, ROW_HEIGHT),
+                        Colors.text_greyout,
+                        Alignment.RIGHT
                     )
 
                     Text.fill_b(
