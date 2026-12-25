@@ -26,6 +26,7 @@ type GameplayInfo() =
     let mutable mod_string = "--"
     let mutable mod_status = ModStatus.Ranked
     let mutable dan_label = "--"
+    let mutable dan_value = ""
     let mutable msd_label = "MSD --"
     let mutable msd_value: float32 option = None
     let mutable dan_debug = ""
@@ -36,6 +37,7 @@ type GameplayInfo() =
     let refresh_dan (info: LoadedChartInfo) =
         dan_debug_on <- options.DanCalcDebug.Value
         dan_label <- "--"
+        dan_value <- ""
         dan_debug <- ""
         dan_accent <- Color.White
         msd_label <- "MSD --"
@@ -94,6 +96,7 @@ type GameplayInfo() =
                         match result with
                         | Some dan ->
                             dan_label <- Format.format dan
+                            dan_value <- sprintf "%.2f" dan.Dp
                             dan_accent <- dan.Accent
 
                             match show_debug, dan.Debug with
@@ -105,6 +108,7 @@ type GameplayInfo() =
                             | false, _ -> dan_debug <- ""
                         | None ->
                             dan_label <- "--"
+                            dan_value <- ""
                             dan_accent <- Color.White
                             dan_debug <- if show_debug then "domain reject / no result" else ""
                 )
@@ -214,11 +218,21 @@ type GameplayInfo() =
                 Alignment.LEFT
             )
 
-            // the points sit beside the tier, not under it
+            // the suffix sits beside the tier, the precise dan points go under it
+            let dan_bounds = icon_infos.ShrinkL(col_w).SliceL(col_w)
+
             Text.fill_b(
                 Style.font,
                 dan_label,
-                icon_infos.ShrinkL(col_w).SliceL(col_w),
+                dan_bounds.SliceT(44.0f),
+                (dan_accent, Colors.shadow_2),
+                Alignment.CENTER
+            )
+
+            Text.fill_b(
+                Style.font,
+                dan_value,
+                dan_bounds.SliceB(26.0f),
                 (dan_accent, Colors.shadow_2),
                 Alignment.CENTER
             )
