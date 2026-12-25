@@ -92,7 +92,9 @@ module PlayerRating =
             | true, value -> value
             | _ -> 0L
 
-        let private identity (title: string) (difficulty_name: string) (rate: float32) (timestamp: int64) : string =
+        /// A merged score has no chart id here, so its identity is its name, rate and timestamp.
+        /// Public so the rating pass can tell a merged score from the same score played for real.
+        let identity (title: string) (difficulty_name: string) (rate: float32) (timestamp: int64) : string =
             sprintf "%s|%s|%s|%i" title difficulty_name (rate.ToString(CultureInfo.InvariantCulture)) timestamp
 
         let private key (score: ScoreRating) : string =
