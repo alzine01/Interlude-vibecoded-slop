@@ -64,10 +64,23 @@ jobs:
       - name: Build and run the benchmark
         shell: pwsh
         run: |
+          # The game's MSD comes from the v527 bridge (minacalc-rs 527.1). The bundled msd.exe is an
+          # older MinaCalc, so benching against it scores a different pipeline from the one that ships
+          # - and the numbers stop being comparable with the tools on benchmark.leoblack.top, which
+          # run v527. Prefer the v527 exe, fall back to the bundle if it can't be fetched.
+          $msd = "interlude/src/Resources/DanCalc/msd.exe"
+          try {
+            Invoke-WebRequest "https://raw.githubusercontent.com/acarranzao1a-png/Dan-Overlay/main/tools/bin/msd527.exe" -OutFile "bench-corpus/msd527.exe" -UseBasicParsing
+            $msd = "bench-corpus/msd527.exe"
+            Write-Host "msd: v527"
+          } catch {
+            Write-Host "msd527 download failed, falling back to the bundled msd.exe"
+          }
+
           dotnet run -c Release --project tools/dan-bench/DanBench.fsproj -- `
             bench-corpus/charts `
             bench-corpus/data.csv `
-            interlude/src/Resources/DanCalc/msd.exe `
+            $msd `
             dan-bench-results.csv 2>&1 | Tee-Object -FilePath dan-bench.log
 
       - name: Publish summary
