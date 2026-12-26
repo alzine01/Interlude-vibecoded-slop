@@ -37,10 +37,20 @@ jobs:
       - name: Fetch benchmark corpus
         shell: pwsh
         run: |
-          $base = "https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark/raw/main/samples"
+          # raw.githubusercontent serves the file directly; github.com/.../raw answers with a redirect
+          # that started failing on the runner, redding this step while nothing else was wrong
+          $base = "https://raw.githubusercontent.com/LeoBlackMT/VSRG-DanEstimation-Benchmark/main/samples"
+          $fallback = "https://github.com/LeoBlackMT/VSRG-DanEstimation-Benchmark/raw/main/samples"
           New-Item -ItemType Directory -Force -Path bench-corpus | Out-Null
-          Invoke-WebRequest "$base/data.csv" -OutFile bench-corpus/data.csv
-          Invoke-WebRequest "$base/samples.7z" -OutFile bench-corpus/samples.7z
+
+          foreach ($file in @("data.csv", "samples.7z")) {
+            try {
+              Invoke-WebRequest "$base/$file" -OutFile "bench-corpus/$file" -UseBasicParsing
+            } catch {
+              Write-Host "raw.githubusercontent failed for $file, falling back"
+              Invoke-WebRequest "$fallback/$file" -OutFile "bench-corpus/$file" -UseBasicParsing
+            }
+          }
           Get-ChildItem bench-corpus | Format-Table Name, Length
 
       - name: Extract charts
