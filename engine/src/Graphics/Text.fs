@@ -531,18 +531,18 @@ module Text =
 
                         let shape =
                             Quad.from_vectors(
-                                Vector2(r.Left, r.Top + h * a),
-                                Vector2(r.Right, r.Top + h * a),
-                                Vector2(r.Right, r.Top + h * b),
-                                Vector2(r.Left, r.Top + h * b)
+                                OpenTK.Mathematics.Vector2(r.Left, r.Top + h * a),
+                                OpenTK.Mathematics.Vector2(r.Right, r.Top + h * a),
+                                OpenTK.Mathematics.Vector2(r.Right, r.Top + h * b),
+                                OpenTK.Mathematics.Vector2(r.Left, r.Top + h * b)
                             )
 
                         let band_uv =
                             Quad.from_vectors(
-                                Vector2.Lerp(uv.TopLeft, uv.BottomLeft, a),
-                                Vector2.Lerp(uv.TopRight, uv.BottomRight, a),
-                                Vector2.Lerp(uv.TopRight, uv.BottomRight, b),
-                                Vector2.Lerp(uv.TopLeft, uv.BottomLeft, b)
+                                OpenTK.Mathematics.Vector2.Lerp(uv.TopLeft, uv.BottomLeft, a),
+                                OpenTK.Mathematics.Vector2.Lerp(uv.TopRight, uv.BottomRight, a),
+                                OpenTK.Mathematics.Vector2.Lerp(uv.TopRight, uv.BottomRight, b),
+                                OpenTK.Mathematics.Vector2.Lerp(uv.TopLeft, uv.BottomLeft, b)
                             )
 
                         let colors: QuadColors =
