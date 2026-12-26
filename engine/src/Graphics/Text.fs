@@ -445,3 +445,101 @@ module Text =
 
     let fill (font: SpriteFont, text: string, bounds: Rect, color: Drawing.Color, alignment: float32) : unit =
         fill_b(font, text, bounds, (color, Drawing.Color.Transparent), alignment)
+
+    /// Text filled with a vertical gradient and stamped with a dark rim. This is for glyphs that are
+    /// art rather than UI text - the dan symbols, which the packs draw as gradient letters with an
+    /// outline. The rim is the same glyph drawn at eight offsets behind the fill, so it holds up at
+    /// any scale instead of thinning out like a one-pixel shadow.
+    let draw_gradient_outlined
+        (font: SpriteFont,
+         text: string,
+         scale: float32,
+         x: float32,
+         y: float32,
+         (top: Drawing.Color, bottom: Drawing.Color),
+         rim: Drawing.Color)
+        : unit =
+
+        let level, scale_mult =
+            let l1 = scale / font.BaseScale
+
+            if l1 < 1.05f then 0, l1
+            elif l1 < 2.1f then 1, l1 / 2.0f
+            else 2, l1 / 4.0f
+
+        let char_lookup = font.CharLookup(level)
+        let edge = max 1.0f (scale * 0.045f)
+
+        let rim_quad: QuadColors =
+            { TopLeft = rim; TopRight = rim; BottomRight = rim; BottomLeft = rim }
+
+        let fill_quad: QuadColors =
+            { TopLeft = top; TopRight = top; BottomRight = bottom; BottomLeft = bottom }
+
+        let offsets =
+            [|
+                -1.0f, -1.0f
+                1.0f, -1.0f
+                -1.0f, 1.0f
+                1.0f, 1.0f
+                -1.0f, 0.0f
+                1.0f, 0.0f
+                0.0f, -1.0f
+                0.0f, 1.0f
+            |]
+
+        let mutable x = x
+        let mutable high_surrogate = ' '
+
+        for char in text.AsSpan() do
+
+            if char = ' ' then
+                x <- x + font.SpaceWidth * scale
+            elif Char.IsHighSurrogate(char) then
+                high_surrogate <- char
+            else
+                let code =
+                    if Char.IsLowSurrogate(char) then Char.ConvertToUtf32(high_surrogate, char) else int32 char
+
+                let s = char_lookup code
+                let w = float32 s.Width * scale_mult
+                let h = float32 s.Height * scale_mult
+                let r = Rect.FromSize(x, y, w, h)
+                let tex = { Texture = s.Texture; Layer = s.Z; UV = s.PrecomputedQuad.Value }
+
+                for ox, oy in offsets do
+                    Render.tex_quad (r.Translate(ox * edge, oy * edge)).AsQuad rim_quad tex
+
+                Render.tex_quad r.AsQuad fill_quad tex
+                x <- x + w + font.CharSpacing * scale
+
+    let fill_gradient_b
+        (font: SpriteFont,
+         text: string,
+         bounds: Rect,
+         (top: Drawing.Color, bottom: Drawing.Color),
+         rim: Drawing.Color,
+         just: float32)
+        : unit =
+
+        let w = measure(font, text)
+        let scale = Math.Min(bounds.Height * 0.6f, (bounds.Width / w))
+
+        let x =
+            (1.0f - just) * (bounds.Left + scale * w * 0.5f) + just * (bounds.Right - scale * w * 0.5f)
+            - w * scale * 0.5f
+
+        draw_gradient_outlined (font, text, scale, x, bounds.CenterY - scale * 0.75f, (top, bottom), rim)
+
+    let draw_aligned_gradient
+        (font: SpriteFont,
+         text: string,
+         scale: float32,
+         x: float32,
+         y: float32,
+         (top: Drawing.Color, bottom: Drawing.Color),
+         rim: Drawing.Color,
+         alignment: float32)
+        : unit =
+        draw_gradient_outlined
+            (font, text, scale, x - measure(font, text) * scale * alignment, y, (top, bottom), rim)

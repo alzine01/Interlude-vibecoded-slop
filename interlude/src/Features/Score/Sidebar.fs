@@ -19,6 +19,14 @@ open Interlude.Features.LevelSelect
 
 #nowarn "3370"
 
+/// The dan tier, drawn the way the packs draw their dan symbols - a gradient body with a dark rim
+type private DanGlyphText(text: unit -> string, gradient: unit -> DanColors.GlyphGradient) =
+    inherit StaticWidget(NodeType.None)
+
+    override this.Draw() : unit =
+        let g = gradient ()
+        Text.fill_gradient_b(Style.font, text (), this.Bounds, (g.Top, g.Bottom), g.Rim, Alignment.CENTER)
+
 type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
     inherit Container(NodeType.None)
 
@@ -43,6 +51,7 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
         | None -> Colors.shadow_2
 
     let mutable dan_accent = Color.White
+    let mutable dan_glyph = DanColors.glyph_gradient (DanTier.Numeric 1)
     let mutable dan_generation = 0
 
     let mod_string = ModState.format(score_info.Rate, score_info.Mods)
@@ -156,6 +165,7 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                             dan_label <- Format.format dan
                             dan_value <- sprintf "%.2f" dan.Dp
                             dan_accent <- dan.Accent
+                            dan_glyph <- DanColors.glyph_gradient dan.Tier
                         | None ->
                             dan_label <- "--"
                             dan_value <- ""
@@ -196,9 +206,7 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                     .Align(Alignment.CENTER)
                     .Position(metrics.SlicePercentR(0.25f).SliceB(40.0f)),
                 // the dan column keeps clear of the combo, which is centred further right
-                Text(fun () -> dan_label)
-                    .Color(fun () -> (dan_accent, Colors.shadow_2))
-                    .Align(Alignment.CENTER)
+                DanGlyphText((fun () -> dan_label), (fun () -> dan_glyph))
                     .Position(metrics.SlicePercentL(0.16f, 0.34f).SliceT(44.0f)),
                 Text(fun () -> dan_value)
                     .Color(fun () -> (dan_accent, Colors.shadow_2))

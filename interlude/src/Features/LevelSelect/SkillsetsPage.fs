@@ -30,6 +30,7 @@ type private SkillsetDisplay() =
     let mutable skills: (string * float32) array = [||]
     let mutable dan_label = "--"
     let mutable dan_accent = Colors.white
+    let mutable dan_glyph = DanColors.glyph_gradient (DanTier.Numeric 1)
     let mutable subtitle = ""
     let mutable note = ""
     let mutable title = ""
@@ -52,6 +53,7 @@ type private SkillsetDisplay() =
         note <- ""
         dan_label <- "--"
         dan_accent <- Colors.white
+        dan_glyph <- DanColors.glyph_gradient (DanTier.Numeric 1)
 
         let bpm =
             match TimeArray.first info.Chart.BPM with
@@ -110,6 +112,7 @@ type private SkillsetDisplay() =
                     | Some dan ->
                         dan_label <- Format.format dan
                         dan_accent <- dan.Accent
+                        dan_glyph <- DanColors.glyph_gradient dan.Tier
                     | None -> dan_label <- "--"
             )
         }
@@ -194,7 +197,25 @@ type private SkillsetDisplay() =
              | Some value -> Difficulty.msd_color value
              | None -> Colors.shadow_2)
 
-        number 2 dan_label (%"levelselect.skillsets.dan") dan_accent Colors.shadow_2
+        // the dan cell is a symbol, so it gets the gradient body and rim the packs use
+        let dan_column = Rect.FromSize(left + 2.0f * column_width, top + headline, column_width, 84.0f)
+
+        Text.fill_gradient_b(
+            Style.font,
+            dan_label,
+            dan_column,
+            (dan_glyph.Top, dan_glyph.Bottom),
+            dan_glyph.Rim,
+            Alignment.CENTER
+        )
+
+        Text.fill_b(
+            Style.font,
+            %"levelselect.skillsets.dan",
+            Rect.FromSize(dan_column.Left, top + headline + 88.0f, column_width, 22.0f),
+            Colors.text_greyout,
+            Alignment.CENTER
+        )
 
         Render.rect (row (headline + 118.0f) 2.0f) (Colors.white.O1)
 

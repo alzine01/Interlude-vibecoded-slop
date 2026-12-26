@@ -31,6 +31,7 @@ type GameplayInfo() =
     let mutable msd_value: float32 option = None
     let mutable dan_debug = ""
     let mutable dan_accent = Color.White
+    let mutable dan_glyph = DanColors.glyph_gradient (DanTier.Numeric 1)
     let mutable dan_debug_on = options.DanCalcDebug.Value
     let mutable dan_generation = 0
 
@@ -40,6 +41,7 @@ type GameplayInfo() =
         dan_value <- ""
         dan_debug <- ""
         dan_accent <- Color.White
+        dan_glyph <- DanColors.glyph_gradient (DanTier.Numeric 1)
         msd_label <- "MSD --"
         msd_value <- None
         let generation = Interlocked.Increment(&dan_generation)
@@ -98,6 +100,7 @@ type GameplayInfo() =
                             dan_label <- Format.format dan
                             dan_value <- sprintf "%.2f" dan.Dp
                             dan_accent <- dan.Accent
+                            dan_glyph <- DanColors.glyph_gradient dan.Tier
 
                             match show_debug, dan.Debug with
                             | true, Some d ->
@@ -221,11 +224,13 @@ type GameplayInfo() =
             // the suffix sits beside the tier, the precise dan points go under it
             let dan_bounds = icon_infos.ShrinkL(col_w).SliceL(col_w)
 
-            Text.fill_b(
+            // the tier is drawn the way the packs draw their dan symbols: gradient body, dark rim
+            Text.fill_gradient_b(
                 Style.font,
                 dan_label,
                 dan_bounds.SliceT(44.0f),
-                (dan_accent, Colors.shadow_2),
+                (dan_glyph.Top, dan_glyph.Bottom),
+                dan_glyph.Rim,
                 Alignment.CENTER
             )
 

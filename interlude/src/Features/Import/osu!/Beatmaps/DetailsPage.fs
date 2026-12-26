@@ -20,7 +20,7 @@ type private PreviewRating =
         InterludeRating: float32
         Msd: float32 option
         /// Estimated dan, formatted like the level select shows it - with the colour of that dan
-        Dan: (string * Color) option
+        Dan: (string * Prelude.Calculator.Dan.DanColors.GlyphGradient) option
         /// Detected charting patterns, e.g. "tech, jacks"
         Patterns: string
         Bpm: float
@@ -79,7 +79,10 @@ module private Preview =
 
                             match Prelude.Calculator.Dan.DanCalc.analyze(1.0f<rate>, notes, bpm, od) with
                             | Some result ->
-                                Some(Prelude.Calculator.Dan.Format.format result, result.Accent)
+                                Some(
+                                    Prelude.Calculator.Dan.Format.format result,
+                                    Prelude.Calculator.Dan.DanColors.glyph_gradient result.Tier
+                                )
                             | None -> None
                         with err ->
                             Logging.Debug "Could not estimate the dan of %i: %O" beatmap_id err
@@ -780,8 +783,17 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
             | Some r ->
                 // the estimated dan, in the same colour the level select uses for it
                 match r.Dan with
-                | Some (dan, accent) ->
-                    Text.draw_aligned(Style.font, dan, 17.0f, dan_column, row_top + 2.0f, accent, Alignment.RIGHT)
+                | Some (dan, glyph) ->
+                    Text.draw_aligned_gradient(
+                        Style.font,
+                        dan,
+                        17.0f,
+                        dan_column,
+                        row_top + 2.0f,
+                        (glyph.Top, glyph.Bottom),
+                        glyph.Rim,
+                        Alignment.RIGHT
+                    )
                 | None -> ()
 
                 if r.Patterns <> "" then
