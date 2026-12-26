@@ -531,18 +531,18 @@ module Text =
 
                         let shape =
                             Quad.from_vectors(
-                                System.Numerics.Vector2(r.Left, r.Top + h * a),
-                                System.Numerics.Vector2(r.Right, r.Top + h * a),
-                                System.Numerics.Vector2(r.Right, r.Top + h * b),
-                                System.Numerics.Vector2(r.Left, r.Top + h * b)
+                                Vector2(r.Left, r.Top + h * a),
+                                Vector2(r.Right, r.Top + h * a),
+                                Vector2(r.Right, r.Top + h * b),
+                                Vector2(r.Left, r.Top + h * b)
                             )
 
                         let band_uv =
                             Quad.from_vectors(
-                                System.Numerics.Vector2.Lerp(uv.TopLeft, uv.BottomLeft, a),
-                                System.Numerics.Vector2.Lerp(uv.TopRight, uv.BottomRight, a),
-                                System.Numerics.Vector2.Lerp(uv.TopRight, uv.BottomRight, b),
-                                System.Numerics.Vector2.Lerp(uv.TopLeft, uv.BottomLeft, b)
+                                Vector2.Lerp(uv.TopLeft, uv.BottomLeft, a),
+                                Vector2.Lerp(uv.TopRight, uv.BottomRight, a),
+                                Vector2.Lerp(uv.TopRight, uv.BottomRight, b),
+                                Vector2.Lerp(uv.TopLeft, uv.BottomLeft, b)
                             )
 
                         let colors: QuadColors =
