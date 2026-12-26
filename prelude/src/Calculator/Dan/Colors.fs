@@ -108,13 +108,13 @@ module DanColors =
             let base_color = SEVENK_NAMED.[n - 11]
 
             { Top = base_color
-              Bottom = Color.FromArgb(255, base_color.R / 2, base_color.G / 2, base_color.B / 2)
+              Bottom = Color.FromArgb(255, int base_color.R / 2, int base_color.G / 2, int base_color.B / 2)
               Rim = rgb (16, 16, 20) }
         | DanTier.SevenK _ ->
             let base_color = SEVENK_NAMED.[3]
 
             { Top = base_color
-              Bottom = Color.FromArgb(255, base_color.R / 2, base_color.G / 2, base_color.B / 2)
+              Bottom = Color.FromArgb(255, int base_color.R / 2, int base_color.G / 2, int base_color.B / 2)
               Rim = rgb (16, 16, 20) }
         | _ -> { Top = LN_FALLBACK; Bottom = rgb (120, 30, 60); Rim = rgb (20, 4, 10) }
 
