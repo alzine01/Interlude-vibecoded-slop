@@ -35,3 +35,12 @@ The bench's `current` row is in-sample and optimistic; `no-boost` is the honest 
 
 Any change to the pipeline that moves `got` invalidates the dump: re-run the bench, then this
 script, then check the `no-boost`/`current` rows in the same run.
+
+### v527 refit (`testing44`)
+
+Until `testing44` the dump came from the bench's own `msd.exe`, an older MinaCalc, while the app
+takes MSD from the v527 bridge - so the layer was fitted on features the game never produces, and the
+library rows (exported by the app) never matched the corpus rows. The bench now scores with
+`msd527.exe` and the layer is refitted on that dump: grouped CV gives tiers 13-15 **0.192 MAE /
+63.1 % within 0.20** (was 21.6 % before the boost), tiers 1-10 0.617/21.4 %, 16-18 0.334/38.9 %.
+The same refit puts the corpus and the REFORM library on one feature scale for the first time.

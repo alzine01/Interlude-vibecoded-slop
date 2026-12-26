@@ -188,8 +188,8 @@ type GameOptions =
         DanCalcDebug: Setting<bool>
         /// "interlude" = the local tuning plus the fitted layers, "danoverlay" = upstream ISOR 3.3
         DanEngine: Setting<string>
-        /// Set once the dan engine has been moved off the old default, so a deliberate choice sticks
-        DanEngineSwitched: Setting<bool>
+        /// Which migration of the dan engine default has been applied, so a deliberate choice sticks
+        DanEngineVersion: Setting<int>
 
         AssistClaps: Setting<bool>
         AssistClapSound: Setting<string>
@@ -275,8 +275,8 @@ type GameOptions =
             SelectedMods = Setting.simple Map.empty
             DanCalcEnabled = Setting.simple true
             DanCalcDebug = Setting.simple false
-            DanEngine = Setting.simple "danoverlay"
-            DanEngineSwitched = Setting.simple false
+            DanEngine = Setting.simple "interlude"
+            DanEngineVersion = Setting.simple 0
 
             AssistClaps = Setting.simple false
             AssistClapSound = Setting.simple "etterna"
@@ -422,13 +422,12 @@ module Options =
         if options.AssistMetronomeSound.Value = "click" then
             options.AssistMetronomeSound.Value <- "etterna"
 
-        // the dan estimate now runs on DanOverlay's ISOR 3.3 rather than the locally fitted tuning -
-        // move anyone still on the old default over to it once, so the switch is real on first launch
-        if not options.DanEngineSwitched.Value then
-            if options.DanEngine.Value = "interlude" then
-                options.DanEngine.Value <- "danoverlay"
-
-            options.DanEngineSwitched.Value <- true
+        // The dan engine ships as the locally fitted tuning - version 2 of this default, after
+        // testing43 briefly shipped upstream ISOR 3.3. Move anyone who has not chosen for themselves
+        // back to it once, so the change lands on first launch instead of waiting for the menu.
+        if options.DanEngineVersion.Value < 2 then
+            options.DanEngine.Value <- "interlude"
+            options.DanEngineVersion.Value <- 2
 
         let detect_locales () =
             let locale_dir_path =
