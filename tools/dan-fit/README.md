@@ -44,3 +44,21 @@ library rows (exported by the app) never matched the corpus rows. The bench now 
 `msd527.exe` and the layer is refitted on that dump: grouped CV gives tiers 13-15 **0.192 MAE /
 63.1 % within 0.20** (was 21.6 % before the boost), tiers 1-10 0.617/21.4 %, 16-18 0.334/38.9 %.
 The same refit puts the corpus and the REFORM library on one feature scale for the first time.
+
+### The owner's own labels (`testing45`)
+
+`data/user_library.csv` holds the 85 labelled 4K rice charts exported from the app, 21 of them over
+four minutes - the only long-chart labels that exist, since neither the corpus (16 rows in 400-500 s)
+nor the REFORM library (nothing over four minutes) covers them. They are fitted at library weight
+against the same `official + 0.303` convention, with `base_dp` reconstructed as `dp - boost` from the
+old model's correction on the same features.
+
+Measured on those 85 charts, before and after adding them:
+
+| | whole-tier | bias vs convention | abs error | past 4 min |
+| --- | --- | --- | --- | --- |
+| before | 36.5 % | -0.39 | 0.41 | -0.55 |
+| after | 87.1 % | -0.18 | 0.20 | -0.13 |
+
+The corpus grouped CV is unchanged by the addition (tiers 13-15: 0.192 MAE / 63.1 %), which is the
+gate that says the extra rows bought the library without costing the corpus.

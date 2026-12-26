@@ -93,8 +93,21 @@ pos = float(np.mean(y - np.floor(y)))
 XL_weight = np.full(len(lib_rows), LIBRARY_WEIGHT)
 print("library rows: %i, pack dan %.1f-%.1f, in-band position %.3f" % (len(lib_rows), offL.min(), offL.max(), pos))
 
-Xa = np.vstack([X, XL]); ta = np.r_[y, offL + pos]; base = np.r_[got, preL]
-wa = np.r_[np.ones(len(y)), XL_weight]
+# Charts the owner of this engine actually plays, exported from the app's calibration page. The
+# library above has no chart longer than four minutes, and the corpus has sixteen rows in the 400 to
+# 500 second band, so course/marathon charts used to be pure extrapolation - they read ~0.55 dan low
+# on that library against +0.34 for the short ones. These rows are the only long-chart labels there
+# are, so they get the same weight as the library.
+user_path = 'tools/dan-fit/data/user_library.csv'
+user_rows = list(csv.DictReader(open(user_path, newline='', encoding='utf-8')))
+XU = np.array([[float(r[c]) for c in fcols] for r in user_rows])
+offU = np.array([float(r['official_dan']) for r in user_rows])
+preU = np.array([float(r['base_dp']) for r in user_rows])
+XU_weight = np.full(len(user_rows), LIBRARY_WEIGHT)
+print("user library rows: %i (%i over 4 minutes)" % (len(user_rows), sum(1 for r in user_rows if float(r['length_s']) > 240)))
+
+Xa = np.vstack([X, XL, XU]); ta = np.r_[y, offL + pos, offU + pos]; base = np.r_[got, preL, preU]
+wa = np.r_[np.ones(len(y)), XL_weight, XU_weight]
 m = GBR(**P); m.fit(Xa, ta - base, sample_weight=wa)
 print("init", m.init_, "lr", m.learning_rate)
 trees=[]
@@ -116,3 +129,10 @@ print("model bytes",len(s),"trees",len(trees),"nodes",sum(len(t['f']) for t in t
 print("residual std",float((y-got).std()))
 # how much the shipped model moves a chart (in-sample sanity)
 corr=m.predict(X); print("corr mean %.3f min %.3f max %.3f"%(corr.mean(),corr.min(),corr.max()))
+
+# what the new model does to the two libraries it was trained on, and to the long charts in particular
+for name, Xs, offs, pres in (("reform library", XL, offL, preL), ("user library", XU, offU, preU)):
+    final = pres + m.predict(Xs)
+    tier = np.mean(np.floor(final) == np.floor(offs))
+    err = final - (offs + pos)
+    print("%s: whole-tier %.1f%%  bias vs convention %+.2f  |err| %.2f"%(name,100*tier,err.mean(),np.abs(err).mean()))

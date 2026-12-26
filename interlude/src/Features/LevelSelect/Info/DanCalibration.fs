@@ -378,7 +378,7 @@ module DanCalibration =
             writer.WriteLine(
                 "hash\ttitle\tdifficulty\tkeys\tbpm\tnotes\tlength_s\tofficial_dan\tlabel\tdp\tis_ln\t"
                 + "sr\tchoke\tmsd\tdp_sr\tdp_choke\tdp_msd\tw_sr\tw_choke\tw_msd\tfamily\tsk_key\t"
-                + "jd\tjump\tln_ratio\thas_msd"
+                + "jd\tjump\tln_ratio\thas_msd\tboost\tpre_dp"
             )
 
             feat_writer.WriteLine(
@@ -440,6 +440,10 @@ module DanCalibration =
                                         num d.JumpRatio
                                         num d.LnRatio
                                         (if d.HasMsd then "1" else "0")
+                                        // the fitted layer's contribution and the dan without it, so
+                                        // an export can be used as training rows without guessing
+                                        num d.BoostCorr
+                                        num (d.FinalDp - d.BoostCorr)
                                     |]
 
                                 if d.RidgeFeatures.Length = feature_count then
