@@ -42,6 +42,10 @@ let private variants : (string * IsorTuning) array =
         // tools/dan-fit/README.md, not the row below.
         "no-boost", { IsorTuning.Current with UseBoost = false }
 
+        // DanOverlay's own ISOR 3.3 configuration, as it ships upstream: their constants, no local
+        // tuning, no fitted correction layer. This is what "use their engine instead" means.
+        "danoverlay", IsorTuning.Upstream
+
         // the three ridge blocks the model declares, isolated
         "no-p2", { IsorTuning.Current with UseP2 = false }
         "no-anchors", { IsorTuning.Current with UseAnchors = false }

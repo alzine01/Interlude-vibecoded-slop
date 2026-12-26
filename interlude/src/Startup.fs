@@ -40,6 +40,9 @@ module Startup =
         let msd_path = Path.Combine(AppContext.BaseDirectory, "DanCalc", "msd.exe")
         Msd.configure msd_path
 
+        // the dan engine is a stored choice, so it has to be in place before anything is rated
+        DanCalc.set_engine (options.DanEngine.Value = "danoverlay")
+
         // Every MSD in the game - the level select, the Skillsets page, the score screen and the dan
         // calculator - comes from the MinaCalc bridge when it is present. The bundled msd.exe is an
         // older MinaCalc that has to be told nothing, so it only serves as the fallback.

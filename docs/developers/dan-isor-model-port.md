@@ -275,3 +275,13 @@ against 80.3 % for a model that was fitted to nothing but band centres.
 
 The two knobs are `LIBRARY_WEIGHT = 3.0` and the 0.303 offset, both measured rather than guessed:
 weight 1 gives 70.4 %, weight 3 gives 74.6-78.9 %, and weight 60 collapses back to 71.8 %.
+
+## Running upstream's engine instead (`testing42`)
+
+`DanCalc.set_engine true` swaps `IsorTuning.Upstream` in: DanOverlay's ISOR 3.3 constants, no local
+tuning, and the boost layer off - the engine as they publish it. Options -> Gameplay -> Dan engine
+switches between that and what ships, and the choice is applied at startup and on change (the dan
+cache is cleared so nothing stale survives the switch).
+
+The benchmark carries the same configuration as the `danoverlay` variant, next to `current`, so both
+are scored on the identical corpus in one run.

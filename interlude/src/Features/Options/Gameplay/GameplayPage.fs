@@ -93,6 +93,20 @@ type GameplayPage() =
         PageSetting(%"gameplay.dancalc.enabled", Checkbox options.DanCalcEnabled)
             .Help(Help.Info("gameplay.dancalc.enabled"))
 
+    static member DanEngine() : PageSetting =
+        PageSetting(
+            %"gameplay.dancalc.engine",
+            SelectDropdown(
+                [|
+                    "interlude", %"gameplay.dancalc.engine.interlude"
+                    "danoverlay", %"gameplay.dancalc.engine.danoverlay"
+                |],
+                options.DanEngine
+                |> Setting.trigger (fun engine -> Prelude.Calculator.Dan.DanCalc.set_engine (engine = "danoverlay"))
+            )
+        )
+            .Help(Help.Info("gameplay.dancalc.engine"))
+
     static member DanCalcDebug() : PageSetting =
         PageSetting(%"gameplay.dancalc.debug", Checkbox options.DanCalcDebug)
             .Help(Help.Info("gameplay.dancalc.debug"))
@@ -122,12 +136,13 @@ type GameplayPage() =
                     GameplayPage.Pacemaker().Pos(20),
                     GameplayPage.Keybinds().Pos(23),
                     GameplayPage.DanCalcEnabled().Pos(26),
-                    GameplayPage.DanCalcDebug().Pos(28).Conditional(options.DanCalcEnabled.Get),
-                    GameplayPage.DanCalibrate().Pos(30).Conditional(options.DanCalcEnabled.Get)
+                    GameplayPage.DanEngine().Pos(28).Conditional(options.DanCalcEnabled.Get),
+                    GameplayPage.DanCalcDebug().Pos(30).Conditional(options.DanCalcEnabled.Get),
+                    GameplayPage.DanCalibrate().Pos(32).Conditional(options.DanCalcEnabled.Get)
                 )
 
         let scroll =
-            TallPageContent.Create(32, settings)
+            TallPageContent.Create(34, settings)
             |> ScrollContainer
             |> _.Position(Position.Shrink(PAGE_MARGIN_X, PAGE_MARGIN_Y).SliceL(PAGE_ITEM_WIDTH))
 

@@ -20,6 +20,13 @@ module DanCalc =
 
     let clear_cache () : unit = cache.Clear()
 
+    /// Which engine the estimate runs on. `true` puts upstream DanOverlay's ISOR 3.3 configuration
+    /// in place - their constants, and none of the locally fitted correction layer - so the two can
+    /// be compared on the same charts. `false` restores what ships.
+    let set_engine (danoverlay: bool) : unit =
+        Isor.set_tuning (if danoverlay then IsorTuning.Upstream else IsorTuning.Current)
+        clear_cache ()
+
     let private make_result
         (is_ln: bool, dp: float, tier: DanTier, sub: DanSublevel, sr: float, debug: DanDebug option)
         : DanResult =

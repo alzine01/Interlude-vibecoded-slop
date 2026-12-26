@@ -186,6 +186,8 @@ type GameOptions =
         SelectedMods: Setting<ModState>
         DanCalcEnabled: Setting<bool>
         DanCalcDebug: Setting<bool>
+        /// "interlude" = the shipped tuning plus the fitted layers, "danoverlay" = upstream ISOR 3.3
+        DanEngine: Setting<string>
 
         AssistClaps: Setting<bool>
         AssistClapSound: Setting<string>
@@ -271,6 +273,7 @@ type GameOptions =
             SelectedMods = Setting.simple Map.empty
             DanCalcEnabled = Setting.simple true
             DanCalcDebug = Setting.simple false
+            DanEngine = Setting.simple "interlude"
 
             AssistClaps = Setting.simple false
             AssistClapSound = Setting.simple "etterna"
