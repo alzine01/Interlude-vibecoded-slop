@@ -285,3 +285,15 @@ cache is cleared so nothing stale survives the switch).
 
 The benchmark carries the same configuration as the `danoverlay` variant, next to `current`, so both
 are scored on the identical corpus in one run.
+
+### Shipped on upstream (`testing43`)
+
+The default is now `danoverlay` - ISOR 3.3 as published, with none of the local layers. `Options.init`
+moves anyone still on the old default across once, so the switch lands on first launch instead of
+waiting for someone to open the menu. The Interlude tuning is still selectable, and the bench keeps
+scoring it as `current` for comparison:
+
+| configuration | MAE 11-17 | exact | bias |
+| --- | --- | --- | --- |
+| `current` (the fitted tuning) | 0.1828 | 68.8 % | -0.010 |
+| `danoverlay` (shipping) | 0.4500 | 19.2 % | +0.382 |

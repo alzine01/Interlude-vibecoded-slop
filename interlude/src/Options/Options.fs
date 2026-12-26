@@ -186,8 +186,10 @@ type GameOptions =
         SelectedMods: Setting<ModState>
         DanCalcEnabled: Setting<bool>
         DanCalcDebug: Setting<bool>
-        /// "interlude" = the shipped tuning plus the fitted layers, "danoverlay" = upstream ISOR 3.3
+        /// "interlude" = the local tuning plus the fitted layers, "danoverlay" = upstream ISOR 3.3
         DanEngine: Setting<string>
+        /// Set once the dan engine has been moved off the old default, so a deliberate choice sticks
+        DanEngineSwitched: Setting<bool>
 
         AssistClaps: Setting<bool>
         AssistClapSound: Setting<string>
@@ -273,7 +275,8 @@ type GameOptions =
             SelectedMods = Setting.simple Map.empty
             DanCalcEnabled = Setting.simple true
             DanCalcDebug = Setting.simple false
-            DanEngine = Setting.simple "interlude"
+            DanEngine = Setting.simple "danoverlay"
+            DanEngineSwitched = Setting.simple false
 
             AssistClaps = Setting.simple false
             AssistClapSound = Setting.simple "etterna"
@@ -418,6 +421,14 @@ module Options =
 
         if options.AssistMetronomeSound.Value = "click" then
             options.AssistMetronomeSound.Value <- "etterna"
+
+        // the dan estimate now runs on DanOverlay's ISOR 3.3 rather than the locally fitted tuning -
+        // move anyone still on the old default over to it once, so the switch is real on first launch
+        if not options.DanEngineSwitched.Value then
+            if options.DanEngine.Value = "interlude" then
+                options.DanEngine.Value <- "danoverlay"
+
+            options.DanEngineSwitched.Value <- true
 
         let detect_locales () =
             let locale_dir_path =
