@@ -65,47 +65,96 @@ module DanColors =
 
     /// How a dan symbol is drawn - the packs draw them as gradient letters with a dark rim, not as
     /// flat coloured text, and the numbers carry a sepia/bronze body with a dark brown outline.
-    /// `Stops` runs down the glyph: two for a plain gradient, three where the source art changes hue
-    /// twice (alpha goes violet to crimson to gold, gamma red to blue to green).
+    /// `Stops` is the colour ramp, `Direction` is the axis it runs along in the glyph's own box,
+    /// `(0, 1)` being straight down. The letters whose art changes hue several times run mostly
+    /// sideways as well as down, which is why a purely vertical wash never matched them.
     type GlyphGradient =
         {
             Stops: Color array
+            Direction: float32 * float32
             Rim: Color
         }
 
         member this.Top = this.Stops.[0]
         member this.Bottom = this.Stops.[this.Stops.Length - 1]
 
-    let private glyph (rim: int * int * int) (stops: (int * int * int) array) : GlyphGradient =
-        { Stops = stops |> Array.map rgb; Rim = rgb rim }
+    /// An outline on text this small just fills the counters in, so the dan points get the colours
+    /// without it
+    let no_rim: Color = Color.FromArgb(0, 0, 0, 0)
+
+    /// straight down
+    let private down = 0.0f, 1.0f
+
+    /// down and to the right, the axis the multi-hue letters are painted along
+    let private across = 0.94f, 0.34f
+
+    let private glyph
+        (rim: int * int * int)
+        (direction: float32 * float32)
+        (stops: (int * int * int) array)
+        : GlyphGradient =
+        { Stops = stops |> Array.map rgb
+          Direction = direction
+          Rim = rgb rim }
 
     /// 1st to 10th dan, the number symbols
     let private NUMERIC_GLYPH =
-        glyph (40, 26, 15) [| (240, 214, 180); (198, 163, 124); (138, 100, 70) |]
+        glyph (40, 26, 15) down [| (240, 214, 180); (198, 163, 124); (138, 100, 70) |]
 
     let private LETTER_GLYPHS: Map<string, GlyphGradient> =
         Map.ofList
             [
-                // violet, crimson, gold - the alpha art is three hues, not two
-                "α", glyph (30, 18, 48) [| (88, 78, 200); (206, 58, 92); (250, 186, 70) |]
+                // blue-violet, violet, magenta, crimson, orange, yellow - sampled off the alpha art
+                "α",
+                glyph
+                    (30, 4, 31)
+                    across
+                    [| (88, 76, 194)
+                       (119, 75, 170)
+                       (179, 74, 124)
+                       (231, 73, 85)
+                       (233, 91, 65)
+                       (219, 126, 57)
+                       (202, 176, 51) |]
                 // orange into lemon
-                "β", glyph (58, 30, 8) [| (250, 132, 58); (252, 196, 80); (255, 236, 104) |]
-                // red, blue, green - the rainbow one
-                "γ", glyph (10, 40, 30) [| (238, 60, 58); (86, 92, 220); (64, 214, 142) |]
+                "β", glyph (58, 30, 8) down [| (250, 132, 58); (252, 196, 80); (255, 236, 104) |]
+                // red, crimson, violet, blue, cyan, mint, green - sampled off the gamma art
+                "γ",
+                glyph
+                    (32, 23, 9)
+                    across
+                    [| (208, 26, 28)
+                       (200, 60, 100)
+                       (170, 50, 155)
+                       (110, 60, 205)
+                       (55, 100, 225)
+                       (60, 190, 200)
+                       (70, 200, 150)
+                       (45, 160, 70) |]
                 // orange into violet
-                "δ", glyph (26, 12, 40) [| (252, 162, 52); (150, 80, 170); (74, 36, 110) |]
-                // pink, steel blue, ice
-                "ε", glyph (40, 10, 24) [| (250, 92, 112); (72, 150, 200); (224, 244, 255) |]
+                "δ", glyph (26, 12, 40) down [| (252, 162, 52); (150, 80, 170); (74, 36, 110) |]
+                // cream, pink, crimson, plum, navy, blue, mist - sampled off the epsilon art
+                "ε",
+                glyph
+                    (9, 30, 12)
+                    (0.64f, 0.77f)
+                    [| (246, 240, 226)
+                       (246, 174, 167)
+                       (197, 51, 95)
+                       (112, 40, 99)
+                       (25, 71, 128)
+                       (24, 117, 157)
+                       (161, 179, 183) |]
                 // coral into blue-teal - the old tail went green, which the art does not
-                "ζ", glyph (14, 32, 34) [| (246, 86, 80); (150, 96, 168); (28, 158, 190) |]
-                "η", glyph (12, 2, 3) [| (150, 24, 30); (96, 12, 18); (58, 4, 8) |]
+                "ζ", glyph (14, 32, 34) down [| (246, 86, 80); (150, 96, 168); (28, 158, 190) |]
+                "η", glyph (12, 2, 3) down [| (150, 24, 30); (96, 12, 18); (58, 4, 8) |]
                 // theta follows eta, a shade lighter so the two still read as different symbols
-                "θ", glyph (10, 2, 3) [| (140, 26, 34); (86, 10, 16); (52, 4, 8) |]
-                "ι", glyph (16, 16, 20) [| (232, 232, 238); (168, 168, 180); (112, 112, 124) |]
-                "κ", glyph (10, 10, 12) [| (176, 176, 180); (120, 120, 126); (66, 66, 72) |]
+                "θ", glyph (10, 2, 3) down [| (140, 26, 34); (86, 10, 16); (52, 4, 8) |]
+                "ι", glyph (16, 16, 20) down [| (232, 232, 238); (168, 168, 180); (112, 112, 124) |]
+                "κ", glyph (10, 10, 12) down [| (176, 176, 180); (120, 120, 126); (66, 66, 72) |]
             ]
 
-    let private fallback_glyph = glyph (20, 4, 10) [| (247, 64, 128); (170, 40, 80) |]
+    let private fallback_glyph = glyph (20, 4, 10) down [| (247, 64, 128); (170, 40, 80) |]
 
     let glyph_gradient (tier: DanTier) : GlyphGradient =
         match tier with
@@ -113,13 +162,14 @@ module DanColors =
         | DanTier.Letter c -> LETTER_GLYPHS.TryFind c |> Option.defaultValue fallback_glyph
         | DanTier.Ln n when n >= 1 && n <= 10 -> NUMERIC_GLYPH
         | DanTier.Ln _ -> fallback_glyph
-        | DanTier.SevenK 0 -> glyph (6, 30, 44) [| (120, 220, 240); (24, 140, 176) |]
+        | DanTier.SevenK 0 -> glyph (6, 30, 44) down [| (120, 220, 240); (24, 140, 176) |]
         | DanTier.SevenK n when n >= 1 && n <= 10 -> NUMERIC_GLYPH
         | DanTier.SevenK n when n >= 11 && n <= 14 ->
             let base_color = SEVENK_NAMED.[n - 11]
 
             glyph
                 (16, 16, 20)
+                down
                 [| (int base_color.R, int base_color.G, int base_color.B)
                    (int base_color.R / 2, int base_color.G / 2, int base_color.B / 2) |]
         | DanTier.SevenK _ ->
@@ -127,6 +177,7 @@ module DanColors =
 
             glyph
                 (16, 16, 20)
+                down
                 [| (int base_color.R, int base_color.G, int base_color.B)
                    (int base_color.R / 2, int base_color.G / 2, int base_color.B / 2) |]
         | _ -> fallback_glyph

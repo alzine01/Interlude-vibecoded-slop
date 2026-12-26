@@ -446,12 +446,14 @@ module Text =
     let fill (font: SpriteFont, text: string, bounds: Rect, color: Drawing.Color, alignment: float32) : unit =
         fill_b(font, text, bounds, (color, Drawing.Color.Transparent), alignment)
 
-    /// Text filled with a vertical gradient and stamped with a dark rim. This is for glyphs that are
-    /// art rather than UI text - the dan symbols, which the packs draw as gradient letters with an
-    /// outline. `stops` is a colour ramp down the glyph: two entries for a plain gradient, more for
-    /// the multi-hue letters, which are drawn as one band per pair of stops. The rim is the same
-    /// glyph drawn at eight offsets behind the fill, so it holds up at any scale instead of thinning
-    /// out like a one-pixel shadow.
+    /// Text filled with a colour ramp and stamped with a dark rim. This is for glyphs that are art
+    /// rather than UI text - the dan symbols, which the packs draw as gradient letters with an
+    /// outline. `stops` is the ramp: two entries for a plain gradient, more where the art changes
+    /// hue several times. `direction` is the axis the ramp runs along, `(0, 1)` top to bottom and
+    /// `(1, 1)` for the diagonal the multi-hue letters use. Each glyph is split into a small grid and
+    /// every corner is coloured by projecting it onto that axis, so the ramp follows the letter
+    /// instead of banding across it. The rim is the same glyph drawn at eight offsets behind the
+    /// fill, so it holds up at any scale instead of thinning out like a one-pixel shadow.
     let draw_gradient_stops
         (font: SpriteFont,
          text: string,
@@ -459,10 +461,35 @@ module Text =
          x: float32,
          y: float32,
          stops: Drawing.Color array,
+         (dir_x: float32, dir_y: float32),
          rim: Drawing.Color)
         : unit =
 
-        let stops = if stops.Length = 0 then [| rim |] elif stops.Length = 1 then [| stops.[0]; stops.[0] |] else stops
+        let stops =
+            if stops.Length = 0 then [| rim |]
+            elif stops.Length = 1 then [| stops.[0]; stops.[0] |]
+            else stops
+
+        let bands = stops.Length - 1
+
+        let sample (t: float32) : Drawing.Color =
+            let t = Math.Clamp(t, 0.0f, 1.0f)
+            let f = t * float32 bands
+            let i = min (bands - 1) (int f)
+            let local = f - float32 i
+
+            if local <= 0.0f then
+                stops.[i]
+            else
+                let a = stops.[i]
+                let b = stops.[i + 1]
+
+                Drawing.Color.FromArgb(
+                    int (float32 a.A + (float32 b.A - float32 a.A) * local),
+                    int (float32 a.R + (float32 b.R - float32 a.R) * local),
+                    int (float32 a.G + (float32 b.G - float32 a.G) * local),
+                    int (float32 a.B + (float32 b.B - float32 a.B) * local)
+                )
 
         let level, scale_mult =
             let l1 = scale / font.BaseScale
@@ -489,7 +516,7 @@ module Text =
                 0.0f, 1.0f
             |]
 
-        let bands = stops.Length - 1
+        let grid = 8
         let mutable x = x
         let mutable high_surrogate = ' '
 
@@ -513,42 +540,54 @@ module Text =
                 for ox, oy in offsets do
                     Render.tex_quad (r.Translate(ox * edge, oy * edge)).AsQuad rim_quad (tex_of uv)
 
-                if bands <= 1 then
-                    let colors: QuadColors =
-                        { TopLeft = stops.[0]
-                          TopRight = stops.[0]
-                          BottomRight = stops.[stops.Length - 1]
-                          BottomLeft = stops.[stops.Length - 1] }
+                let span = abs (w * dir_x) + abs (h * dir_y)
 
-                    Render.tex_quad r.AsQuad colors (tex_of uv)
+                if span <= 0.0001f then
+                    let flat = sample 0.5f
+
+                    Render.tex_quad
+                        r.AsQuad
+                        { TopLeft = flat; TopRight = flat; BottomRight = flat; BottomLeft = flat }
+                        (tex_of uv)
                 else
-                    for band in 0 .. bands - 1 do
-                        let a = float32 band / float32 bands
-                        let b = float32 (band + 1) / float32 bands
+                    let lowest = min 0.0f (w * dir_x) + min 0.0f (h * dir_y)
 
-                        let top = stops.[band]
-                        let bottom = stops.[band + 1]
+                    let at (u: float32) (v: float32) =
+                        sample ((u * w * dir_x + v * h * dir_y - lowest) / span)
 
-                        let shape =
-                            Quad.from_vectors(
-                                OpenTK.Mathematics.Vector2(r.Left, r.Top + h * a),
-                                OpenTK.Mathematics.Vector2(r.Right, r.Top + h * a),
-                                OpenTK.Mathematics.Vector2(r.Right, r.Top + h * b),
-                                OpenTK.Mathematics.Vector2(r.Left, r.Top + h * b)
-                            )
+                    let corner (u: float32) (v: float32) =
+                        OpenTK.Mathematics.Vector2.Lerp(
+                            OpenTK.Mathematics.Vector2.Lerp(uv.TopLeft, uv.TopRight, u),
+                            OpenTK.Mathematics.Vector2.Lerp(uv.BottomLeft, uv.BottomRight, u),
+                            v
+                        )
 
-                        let band_uv =
-                            Quad.from_vectors(
-                                OpenTK.Mathematics.Vector2.Lerp(uv.TopLeft, uv.BottomLeft, a),
-                                OpenTK.Mathematics.Vector2.Lerp(uv.TopRight, uv.BottomRight, a),
-                                OpenTK.Mathematics.Vector2.Lerp(uv.TopRight, uv.BottomRight, b),
-                                OpenTK.Mathematics.Vector2.Lerp(uv.TopLeft, uv.BottomLeft, b)
-                            )
+                    for i in 0 .. grid - 1 do
+                        let u0 = float32 i / float32 grid
+                        let u1 = float32 (i + 1) / float32 grid
 
-                        let colors: QuadColors =
-                            { TopLeft = top; TopRight = top; BottomRight = bottom; BottomLeft = bottom }
+                        for j in 0 .. grid - 1 do
+                            let v0 = float32 j / float32 grid
+                            let v1 = float32 (j + 1) / float32 grid
 
-                        Render.tex_quad shape colors (tex_of band_uv)
+                            let shape =
+                                Quad.from_vectors(
+                                    OpenTK.Mathematics.Vector2(r.Left + w * u0, r.Top + h * v0),
+                                    OpenTK.Mathematics.Vector2(r.Left + w * u1, r.Top + h * v0),
+                                    OpenTK.Mathematics.Vector2(r.Left + w * u1, r.Top + h * v1),
+                                    OpenTK.Mathematics.Vector2(r.Left + w * u0, r.Top + h * v1)
+                                )
+
+                            let colors: QuadColors =
+                                { TopLeft = at u0 v0
+                                  TopRight = at u1 v0
+                                  BottomRight = at u1 v1
+                                  BottomLeft = at u0 v1 }
+
+                            let band_uv =
+                                Quad.from_vectors(corner u0 v0, corner u1 v0, corner u1 v1, corner u0 v1)
+
+                            Render.tex_quad shape colors (tex_of band_uv)
 
                 x <- x + w + font.CharSpacing * scale
 
@@ -561,7 +600,7 @@ module Text =
          (top: Drawing.Color, bottom: Drawing.Color),
          rim: Drawing.Color)
         : unit =
-        draw_gradient_stops (font, text, scale, x, y, [| top; bottom |], rim)
+        draw_gradient_stops (font, text, scale, x, y, [| top; bottom |], (0.0f, 1.0f), rim)
 
     let fill_gradient_b
         (font: SpriteFont,
@@ -582,7 +621,13 @@ module Text =
         draw_gradient_outlined (font, text, scale, x, bounds.CenterY - scale * 0.75f, (top, bottom), rim)
 
     let fill_stops_b
-        (font: SpriteFont, text: string, bounds: Rect, stops: Drawing.Color array, rim: Drawing.Color, just: float32)
+        (font: SpriteFont,
+         text: string,
+         bounds: Rect,
+         stops: Drawing.Color array,
+         direction: float32 * float32,
+         rim: Drawing.Color,
+         just: float32)
         : unit =
 
         let w = measure(font, text)
@@ -592,7 +637,7 @@ module Text =
             (1.0f - just) * (bounds.Left + scale * w * 0.5f) + just * (bounds.Right - scale * w * 0.5f)
             - w * scale * 0.5f
 
-        draw_gradient_stops (font, text, scale, x, bounds.CenterY - scale * 0.75f, stops, rim)
+        draw_gradient_stops (font, text, scale, x, bounds.CenterY - scale * 0.75f, stops, direction, rim)
 
     let draw_aligned_stops
         (font: SpriteFont,
@@ -601,10 +646,12 @@ module Text =
          x: float32,
          y: float32,
          stops: Drawing.Color array,
+         direction: float32 * float32,
          rim: Drawing.Color,
          alignment: float32)
         : unit =
-        draw_gradient_stops (font, text, scale, x - measure(font, text) * scale * alignment, y, stops, rim)
+        draw_gradient_stops
+            (font, text, scale, x - measure(font, text) * scale * alignment, y, stops, direction, rim)
 
     let draw_aligned_gradient
         (font: SpriteFont,

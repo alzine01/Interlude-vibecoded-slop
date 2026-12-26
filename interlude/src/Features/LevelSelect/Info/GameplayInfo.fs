@@ -230,15 +230,19 @@ type GameplayInfo() =
                 dan_label,
                 dan_bounds.SliceT(44.0f),
                 dan_glyph.Stops,
+                dan_glyph.Direction,
                 dan_glyph.Rim,
                 Alignment.CENTER
             )
 
-            Text.fill_b(
+            // the dan points are written in the same colours as the symbol above them
+            Text.fill_stops_b(
                 Style.font,
                 dan_value,
                 dan_bounds.SliceB(26.0f),
-                (dan_accent, Colors.shadow_2),
+                dan_glyph.Stops,
+                dan_glyph.Direction,
+                DanColors.no_rim,
                 Alignment.CENTER
             )
 

@@ -19,13 +19,23 @@ open Interlude.Features.LevelSelect
 
 #nowarn "3370"
 
-/// The dan tier, drawn the way the packs draw their dan symbols - a gradient body with a dark rim
-type private DanGlyphText(text: unit -> string, gradient: unit -> DanColors.GlyphGradient) =
+/// The dan tier, drawn the way the packs draw their dan symbols - a gradient body with a dark rim.
+/// The dan points underneath use the same colours, without the rim.
+type private DanGlyphText(text: unit -> string, gradient: unit -> DanColors.GlyphGradient, rimmed: bool) =
     inherit StaticWidget(NodeType.None)
 
     override this.Draw() : unit =
         let g = gradient ()
-        Text.fill_stops_b(Style.font, text (), this.Bounds, g.Stops, g.Rim, Alignment.CENTER)
+
+        Text.fill_stops_b(
+            Style.font,
+            text (),
+            this.Bounds,
+            g.Stops,
+            g.Direction,
+            (if rimmed then g.Rim else DanColors.no_rim),
+            Alignment.CENTER
+        )
 
 type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
     inherit Container(NodeType.None)
@@ -206,11 +216,9 @@ type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
                     .Align(Alignment.CENTER)
                     .Position(metrics.SlicePercentR(0.25f).SliceB(40.0f)),
                 // the dan column keeps clear of the combo, which is centred further right
-                DanGlyphText((fun () -> dan_label), (fun () -> dan_glyph))
+                DanGlyphText((fun () -> dan_label), (fun () -> dan_glyph), true)
                     .Position(metrics.SlicePercentL(0.16f, 0.34f).SliceT(44.0f)),
-                Text(fun () -> dan_value)
-                    .Color(fun () -> (dan_accent, Colors.shadow_2))
-                    .Align(Alignment.CENTER)
+                DanGlyphText((fun () -> dan_value), (fun () -> dan_glyph), false)
                     .Position(metrics.SlicePercentL(0.16f, 0.34f).SliceB(26.0f)),
                 Text(fun () -> sprintf "%ix" score_info.Scoring.BestCombo)
                     .Align(Alignment.CENTER)

@@ -205,6 +205,7 @@ type private SkillsetDisplay() =
             dan_label,
             dan_column,
             dan_glyph.Stops,
+            dan_glyph.Direction,
             dan_glyph.Rim,
             Alignment.CENTER
         )

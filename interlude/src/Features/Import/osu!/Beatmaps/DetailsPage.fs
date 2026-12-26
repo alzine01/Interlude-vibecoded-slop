@@ -791,6 +791,7 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                         dan_column,
                         row_top + 2.0f,
                         glyph.Stops,
+                        glyph.Direction,
                         glyph.Rim,
                         Alignment.RIGHT
                     )
