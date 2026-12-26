@@ -448,17 +448,21 @@ module Text =
 
     /// Text filled with a vertical gradient and stamped with a dark rim. This is for glyphs that are
     /// art rather than UI text - the dan symbols, which the packs draw as gradient letters with an
-    /// outline. The rim is the same glyph drawn at eight offsets behind the fill, so it holds up at
-    /// any scale instead of thinning out like a one-pixel shadow.
-    let draw_gradient_outlined
+    /// outline. `stops` is a colour ramp down the glyph: two entries for a plain gradient, more for
+    /// the multi-hue letters, which are drawn as one band per pair of stops. The rim is the same
+    /// glyph drawn at eight offsets behind the fill, so it holds up at any scale instead of thinning
+    /// out like a one-pixel shadow.
+    let draw_gradient_stops
         (font: SpriteFont,
          text: string,
          scale: float32,
          x: float32,
          y: float32,
-         (top: Drawing.Color, bottom: Drawing.Color),
+         stops: Drawing.Color array,
          rim: Drawing.Color)
         : unit =
+
+        let stops = if stops.Length = 0 then [| rim |] elif stops.Length = 1 then [| stops.[0]; stops.[0] |] else stops
 
         let level, scale_mult =
             let l1 = scale / font.BaseScale
@@ -473,9 +477,6 @@ module Text =
         let rim_quad: QuadColors =
             { TopLeft = rim; TopRight = rim; BottomRight = rim; BottomLeft = rim }
 
-        let fill_quad: QuadColors =
-            { TopLeft = top; TopRight = top; BottomRight = bottom; BottomLeft = bottom }
-
         let offsets =
             [|
                 -1.0f, -1.0f
@@ -488,6 +489,7 @@ module Text =
                 0.0f, 1.0f
             |]
 
+        let bands = stops.Length - 1
         let mutable x = x
         let mutable high_surrogate = ' '
 
@@ -505,13 +507,61 @@ module Text =
                 let w = float32 s.Width * scale_mult
                 let h = float32 s.Height * scale_mult
                 let r = Rect.FromSize(x, y, w, h)
-                let tex = { Texture = s.Texture; Layer = s.Z; UV = s.PrecomputedQuad.Value }
+                let uv = s.PrecomputedQuad.Value
+                let tex_of (uv: Quad) = { Texture = s.Texture; Layer = s.Z; UV = uv }
 
                 for ox, oy in offsets do
-                    Render.tex_quad (r.Translate(ox * edge, oy * edge)).AsQuad rim_quad tex
+                    Render.tex_quad (r.Translate(ox * edge, oy * edge)).AsQuad rim_quad (tex_of uv)
 
-                Render.tex_quad r.AsQuad fill_quad tex
+                if bands <= 1 then
+                    let colors: QuadColors =
+                        { TopLeft = stops.[0]
+                          TopRight = stops.[0]
+                          BottomRight = stops.[stops.Length - 1]
+                          BottomLeft = stops.[stops.Length - 1] }
+
+                    Render.tex_quad r.AsQuad colors (tex_of uv)
+                else
+                    for band in 0 .. bands - 1 do
+                        let a = float32 band / float32 bands
+                        let b = float32 (band + 1) / float32 bands
+
+                        let top = stops.[band]
+                        let bottom = stops.[band + 1]
+
+                        let shape =
+                            Quad.from_vectors(
+                                System.Numerics.Vector2(r.Left, r.Top + h * a),
+                                System.Numerics.Vector2(r.Right, r.Top + h * a),
+                                System.Numerics.Vector2(r.Right, r.Top + h * b),
+                                System.Numerics.Vector2(r.Left, r.Top + h * b)
+                            )
+
+                        let band_uv =
+                            Quad.from_vectors(
+                                System.Numerics.Vector2.Lerp(uv.TopLeft, uv.BottomLeft, a),
+                                System.Numerics.Vector2.Lerp(uv.TopRight, uv.BottomRight, a),
+                                System.Numerics.Vector2.Lerp(uv.TopRight, uv.BottomRight, b),
+                                System.Numerics.Vector2.Lerp(uv.TopLeft, uv.BottomLeft, b)
+                            )
+
+                        let colors: QuadColors =
+                            { TopLeft = top; TopRight = top; BottomRight = bottom; BottomLeft = bottom }
+
+                        Render.tex_quad shape colors (tex_of band_uv)
+
                 x <- x + w + font.CharSpacing * scale
+
+    let draw_gradient_outlined
+        (font: SpriteFont,
+         text: string,
+         scale: float32,
+         x: float32,
+         y: float32,
+         (top: Drawing.Color, bottom: Drawing.Color),
+         rim: Drawing.Color)
+        : unit =
+        draw_gradient_stops (font, text, scale, x, y, [| top; bottom |], rim)
 
     let fill_gradient_b
         (font: SpriteFont,
@@ -530,6 +580,31 @@ module Text =
             - w * scale * 0.5f
 
         draw_gradient_outlined (font, text, scale, x, bounds.CenterY - scale * 0.75f, (top, bottom), rim)
+
+    let fill_stops_b
+        (font: SpriteFont, text: string, bounds: Rect, stops: Drawing.Color array, rim: Drawing.Color, just: float32)
+        : unit =
+
+        let w = measure(font, text)
+        let scale = Math.Min(bounds.Height * 0.6f, (bounds.Width / w))
+
+        let x =
+            (1.0f - just) * (bounds.Left + scale * w * 0.5f) + just * (bounds.Right - scale * w * 0.5f)
+            - w * scale * 0.5f
+
+        draw_gradient_stops (font, text, scale, x, bounds.CenterY - scale * 0.75f, stops, rim)
+
+    let draw_aligned_stops
+        (font: SpriteFont,
+         text: string,
+         scale: float32,
+         x: float32,
+         y: float32,
+         stops: Drawing.Color array,
+         rim: Drawing.Color,
+         alignment: float32)
+        : unit =
+        draw_gradient_stops (font, text, scale, x - measure(font, text) * scale * alignment, y, stops, rim)
 
     let draw_aligned_gradient
         (font: SpriteFont,

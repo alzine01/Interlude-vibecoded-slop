@@ -784,13 +784,13 @@ type private BeatmapDetailsView(data: MinoBeatmapSet) =
                 // the estimated dan, in the same colour the level select uses for it
                 match r.Dan with
                 | Some (dan, glyph) ->
-                    Text.draw_aligned_gradient(
+                    Text.draw_aligned_stops(
                         Style.font,
                         dan,
                         17.0f,
                         dan_column,
                         row_top + 2.0f,
-                        (glyph.Top, glyph.Bottom),
+                        glyph.Stops,
                         glyph.Rim,
                         Alignment.RIGHT
                     )

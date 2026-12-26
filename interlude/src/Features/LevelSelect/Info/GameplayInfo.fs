@@ -225,11 +225,11 @@ type GameplayInfo() =
             let dan_bounds = icon_infos.ShrinkL(col_w).SliceL(col_w)
 
             // the tier is drawn the way the packs draw their dan symbols: gradient body, dark rim
-            Text.fill_gradient_b(
+            Text.fill_stops_b(
                 Style.font,
                 dan_label,
                 dan_bounds.SliceT(44.0f),
-                (dan_glyph.Top, dan_glyph.Bottom),
+                dan_glyph.Stops,
                 dan_glyph.Rim,
                 Alignment.CENTER
             )

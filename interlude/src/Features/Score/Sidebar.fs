@@ -25,7 +25,7 @@ type private DanGlyphText(text: unit -> string, gradient: unit -> DanColors.Glyp
 
     override this.Draw() : unit =
         let g = gradient ()
-        Text.fill_gradient_b(Style.font, text (), this.Bounds, (g.Top, g.Bottom), g.Rim, Alignment.CENTER)
+        Text.fill_stops_b(Style.font, text (), this.Bounds, g.Stops, g.Rim, Alignment.CENTER)
 
 type Sidebar(stats: ScoreScreenStats ref, score_info: ScoreInfo) =
     inherit Container(NodeType.None)

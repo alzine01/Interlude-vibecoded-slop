@@ -200,11 +200,11 @@ type private SkillsetDisplay() =
         // the dan cell is a symbol, so it gets the gradient body and rim the packs use
         let dan_column = Rect.FromSize(left + 2.0f * column_width, top + headline, column_width, 84.0f)
 
-        Text.fill_gradient_b(
+        Text.fill_stops_b(
             Style.font,
             dan_label,
             dan_column,
-            (dan_glyph.Top, dan_glyph.Bottom),
+            dan_glyph.Stops,
             dan_glyph.Rim,
             Alignment.CENTER
         )
